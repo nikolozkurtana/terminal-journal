@@ -54,6 +54,8 @@ const changed = () => listeners.forEach(f => f());
 
 export async function load() {
   const [t, d, n] = await Promise.all([all('trades'), all('days'), all('notes')]);
+  // v1 saved no timestamps: date old records by their own day, so forms open them as saved and feeds date them right
+  for (const x of [...t, ...d]) x.updated ??= new Date(x.date + 'T12:00').getTime() || 1;
   S.trades = t.sort(chrono).reverse();
   S.days = Object.fromEntries(d.map(x => [x.date, x]));
   S.notes = n.sort((a, b) => (b.updated || 0) - (a.updated || 0));
@@ -161,6 +163,7 @@ export async function importJSON(text) {
   if (d.cfg && typeof d.cfg === 'object') {
     for (const k of ['setups', 'model', 'mistakes', 'emotions', 'routine', 'categories']) if (Array.isArray(d.cfg[k])) cfg[k] = arr(d.cfg[k]);
     for (const k of ['account', 'riskPct', 'maxRiskPct', 'dailyLossR', 'maxTrades', 'riskUsd']) if (n(d.cfg[k]) != null) cfg[k] = n(d.cfg[k]);
+    if (cfg.riskUsd == null && n(d.cfg.risk) != null) cfg.riskUsd = n(d.cfg.risk); // v1 backups call it `risk`
     if (typeof d.cfg.name === 'string' && !cfg.name) cfg.name = str(d.cfg.name, 60);
     if (d.cfg.pv && typeof d.cfg.pv === 'object') for (const [k, v] of Object.entries(d.cfg.pv)) if (n(v) > 0) cfg.pv[str(k, 20)] = v;
     saveCfg();
