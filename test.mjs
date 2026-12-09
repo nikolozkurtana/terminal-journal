@@ -62,6 +62,11 @@ assert.strictEqual(J.sessionAt('2026-12-07', '14:00'), 'Other');  // 05:00 NY
 assert.deepStrictEqual(J.linksIn('see [[Silver Bullet]] and [[ FVG rules ]]'), ['silver bullet', 'fvg rules']);
 assert.ok(J.hasPlan({ intention: 'Only A+' }) && !J.hasPlan({}) && J.hasReview({ grade: 'A' }));
 
+// Imported side when there's no stop; a stop still decides
+assert.strictEqual(J.dirOf({ entry: 100, side: -1 }), -1);
+assert.strictEqual(J.dirOf({ entry: 100, stop: 90, side: -1 }), 1);
+near(J.usdOf({ entry: 26585.75, exit: 26591.5, side: -1, contracts: 0.4641, pv: 1 }), -2.668575, 1e-6);
+
 // Money cells from broker files and form fields
 assert.deepStrictEqual(['$(1,250.50)', '1,250', '1,250,000', '+1,250', '12,5', '0,125', '21000,25', '1.234,50', '1,234.50', '-40', '−40', '$51.00', '(40.00)', '', '—'].map(J.money),
   [-1250.5, 1250, 1250000, 1250, 12.5, 0.125, 21000.25, 1234.5, 1234.5, -40, -40, 51, -40, null, null]);

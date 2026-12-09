@@ -301,9 +301,9 @@ const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const pad = n => String(n).padStart(2, '0');
 // Header names each field is guessed from, best first. "price@2" is the second column called Price (MT5 repeats Time and Price).
 const FIELDS = [
-  ['date', 'Date', 'date opendate entrydate tradedate day opened datetime opentime entrytime time'],
+  ['date', 'Date', 'date opendate entrydate tradedate day opened openedat openat createdat datetime opentime entrytime time'],
   ['time', 'Entry time', 'entrytime opentime timeopen time'],
-  ['timeOut', 'Exit time', 'exittime closetime timeclose closedate exitdate closed time@2'],
+  ['timeOut', 'Exit time', 'exittime closetime timeclose closedate exitdate closed closedat closeat time@2'],
   ['instrument', 'Instrument', 'symbol instrument ticker market contract asset product'],
   ['side', 'Side · buy or sell', 'side direction buysell action marketpos longshort type'],
   ['entry', 'Entry price', 'entry entryprice openprice priceopen avgentry avgentryprice buyprice avgprice price'],
@@ -426,8 +426,8 @@ function mapSheet(rows) {
       // Buy, B, BOT, Long / Sell, S, SLD, Short; an order type such as Limit or Stop says nothing about direction
       const fees = money(g('fees')), pnl = money(g('pnl')), sd = g('side'), side = /^(b(uy|ot|ought)?|l(ong)?)\b/i.test(sd) ? 1 : /^s(ell|old|ld|hort)?\b/i.test(sd) ? -1 : 0;
       if (fees) t.fees = Math.abs(fees);
+      if (side) t.side = side; // direction when there's no stop; without a P&L column, usdOf prices the trade from it
       if (pnl != null) t.pnl = +(pnl - (net ? 0 : t.fees || 0)).toFixed(2);
-      else if (!dirOf(t) && side && t.entry != null && t.exit != null && t.contracts > 0 && t.pv > 0) t.pnl = +((t.exit - t.entry) * side * t.contracts * t.pv - (t.fees || 0)).toFixed(2);
       if (!stopPts(t) && risk > 0) t.risk = risk;
       out.push(t);
     }

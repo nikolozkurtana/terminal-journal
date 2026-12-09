@@ -15,7 +15,8 @@ export const chrono = (a, b) => (a.date + (a.time || '')).localeCompare(b.date +
 
 // ---------- trade math ----------
 const has = v => typeof v === 'number' && Number.isFinite(v);
-export const dirOf = t => (has(t.entry) && has(t.stop) && t.entry !== t.stop ? (t.entry > t.stop ? 1 : -1) : 0);
+// From entry vs stop; an imported trade without a stop keeps the file's side (1 long, -1 short).
+export const dirOf = t => (has(t.entry) && has(t.stop) && t.entry !== t.stop ? (t.entry > t.stop ? 1 : -1) : t.side === 1 || t.side === -1 ? t.side : 0);
 export const stopPts = t => (has(t.entry) && has(t.stop) && t.entry !== t.stop ? Math.abs(t.entry - t.stop) : null);
 
 // $ at risk: contracts × stop distance × $ per point, or the manual risk $ (CFDs, old entries).
