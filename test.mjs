@@ -79,4 +79,30 @@ assert.deepStrictEqual(J.localFrom('2026-12-01', '23:30', 'utc'), ['2026-12-02',
 assert.deepStrictEqual(J.localFrom('2026-12-04', '15:30', 'ny'), ['2026-12-05', '00:30']); // a late NY PM trade lands on Saturday here
 assert.deepStrictEqual(J.localFrom('2026-12-04', '15:30', 'local'), ['2026-12-04', '15:30']);
 assert.deepStrictEqual(J.localFrom('2026-12-04', '', 'server'), ['2026-12-04', '']);
+
+// Gemini: newest stable Flash first, a model out of quota hands over to the next, a bad key stops at once
+const LS = new Map();
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => LS.get(k) ?? null, setItem: (k, v) => LS.set(k, String(v)), removeItem: k => LS.delete(k) } });
+const AI = await import('./js/ai.js'), hit = [];
+const reply = (status, body) => ({ ok: status < 300, status, json: async () => body });
+let mode = 'quota';
+globalThis.fetch = async (url, o) => {
+  hit.push([url.replace(/^.*v1beta\//, ''), o.headers['x-goog-api-key']]);
+  if (url.includes('/models?')) return reply(200, { models: ['gemini-2.5-flash', 'gemini-3.6-flash', 'gemini-3.6-flash-lite', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-3.6-pro']
+    .map(n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })).concat({ name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] }) });
+  if (mode === 'badkey') return reply(400, { error: { message: 'API key not valid. Please pass a valid API key.' } });
+  if (url.includes('gemini-3.6-flash:')) return reply(429, { error: { message: 'Resource exhausted' } });
+  return reply(200, { candidates: [{ content: { parts: [{ text: '{"summary":"ok"}' }] } }] });
+};
+AI.setAiKey(' test-key ');
+const got = await AI.askJSON('sys', 'text', { type: 'object' });
+assert.deepStrictEqual(got, { data: { summary: 'ok' }, model: 'gemini-2.5-flash' });
+assert.deepStrictEqual(hit.map(h => h[0]), ['models?pageSize=1000', 'models/gemini-3.6-flash:generateContent', 'models/gemini-2.5-flash:generateContent']);
+assert.ok(hit.every(h => h[1] === 'test-key'));
+assert.strictEqual(LS.get('gemini-model'), 'gemini-2.5-flash');
+mode = 'badkey'; hit.length = 0;
+await assert.rejects(AI.askJSON('sys', 'text', {}), /refused this key/);
+assert.strictEqual(hit.length, 2); // the list, then the remembered model, then stop
+AI.setAiKey('');
+assert.strictEqual(AI.aiKey(), ''); assert.ok(!LS.has('gemini-model'));
 console.log('all tests passed');

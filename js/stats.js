@@ -1,8 +1,9 @@
 // Analytics: overview, edge, mind, breakdowns, report. Results follow the R / $ / % switch; win rate, profit factor and the edge score stay in R.
 import { stats, statsU, group, histogram, rOf, riskOf, plannedRR, minutesBetween, parseYmd, addDays, dirOf, isClosed, chrono, edgeScore, habits, readiness, readyWord, sessionAt, SESSIONS } from './core.js';
-import { S, cfg, download } from './db.js';
-import { $, esc, fR, fN, pct, tone, icon, kpi, hbars, mountCurve, seg, segVal, today, nowHM, dateLabel, MOODS, initials, uv, fu, gauge, toast, sheet } from './ui.js';
+import { S, cfg, download, saveCfg } from './db.js';
+import { $, esc, fR, fN, pct, tone, icon, kpi, hbars, mountCurve, seg, segVal, today, nowHM, dateLabel, MOODS, initials, uv, fu, gauge, toast, sheet, tog } from './ui.js';
 import { weekly, tradeItem, gmt } from './parts.js';
+import { aiKey, setAiKey, askJSON } from './ai.js';
 
 const TABS = [['overview', 'Overview'], ['edge', 'Edge'], ['mind', 'Mind'], ['breakdowns', 'Breakdowns'], ['report', 'Report']];
 const UNIT = { R: 'R multiples', $: 'dollars', '%': '% of account' };
@@ -183,13 +184,17 @@ function breakdowns(ts) {
 
 // ---------- report ----------
 function report(ts) {
-  const cl = ts.filter(isClosed);
+  const cl = ts.filter(isClosed), key = aiKey();
   const tr = (k, g) => { const u = statsU(g.ts, uv); return `<tr><td>${k}</td><td>${g.closed}</td><td>${pct(g.win)}</td><td>${pfS(g.pf)}</td><td class="${tone(u.tot)}">${fu(u.tot)}</td><td class="${tone(u.avg)}">${fu(u.avg)}</td><td>${fu(u.best)}</td><td>${fu(u.worst)}</td><td class="${u.maxDD < 0 ? 'dn' : ''}">${fu(u.maxDD)}</td></tr>`; };
   const tbl = (title, len, lab) => card(title, '', 'var(--ac)', `<div class="tblw"><table class="rtbl"><thead><tr><th>${len === 7 ? 'Month' : 'Year'}</th><th>Trades</th><th>Win</th><th>PF</th><th>Total</th><th>Avg</th><th>Best</th><th>Worst</th><th>Max DD</th></tr></thead>
     <tbody>${group(cl, t => t.date.slice(0, len)).sort((a, b) => b.k.localeCompare(a.k)).map(g => tr(lab(g.k), g)).join('')}</tbody><tfoot>${tr('Total', { ts: cl, ...stats(cl) })}</tfoot></table></div>`);
   return `<div class="card" style="--i:${ci++}"><div class="card-h" style="margin:0;flex-wrap:wrap"><div><h3><span class="dotc" style="--c:var(--ac)"></span>Your report</h3><p>${cl.length} closed trades · totals in ${UNIT[cfg.unit]}</p></div>
-      <div class="ph-r"><button class="btn sm" data-sa="csv">${icon('download', 14)} CSV</button><button class="btn ac sm" data-sa="ai">${icon('sparkle', 14)} Ask AI</button></div></div>
-      <p class="empty" style="margin:12px 0 0">Ask AI copies your stats, habits and the last 30 days of journal to the clipboard as one prompt. Paste it into any AI chat to find the patterns that repeat. Nothing leaves this device unless you paste it.</p></div>
+      <div class="ph-r"><button class="btn sm" data-sa="csv">${icon('download', 14)} CSV</button><button class="btn sm" data-sa="copy">${icon('copy', 14)} Copy prompt</button>${key ? `<button class="btn ac sm" data-sa="ai">${icon('sparkle', 14)} Ask Gemini</button>` : ''}</div></div>
+      ${key ? `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px">${tog('aiwords', cfg.aiWords)}<span class="empty" style="margin:0;flex:1;min-width:200px">Send my written notes too. Off, Gemini gets your numbers and tags only.</span><button class="btn sm" data-sa="unkey">Remove key</button></div>`
+        : `<form id="aikf" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><input class="inp" id="aikey" type="password" autocomplete="off" spellcheck="false" aria-label="Gemini API key" placeholder="Paste your Gemini API key" style="flex:1;min-width:220px"><button class="btn ac sm">Save key</button></form>`}
+      <p class="empty" style="margin:12px 0 0">${key ? 'Ask Gemini sends this range’s stats, habits and last 30 days of journal to Google, and shows what it finds below. On Google’s free tier, what you send may be used to improve their models.'
+        : 'Paste a key from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and Gemini reads your journal for you. The key stays on this device and goes only to Google. Or copy the prompt into any AI chat.'}</p></div>
+    ${aiCard()}
     ${row('', tbl('By month', 7, k => parseYmd(k + '-01').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })))}
     ${row('', tbl('By year', 4, k => k))}`;
 }
@@ -201,9 +206,10 @@ function reportCSV(ts) {
   download(`terminal-report-${today()}.csv`, '﻿' + [head, ...per(7), ...per(4), line('all', { ts: cl, ...stats(cl) })].join('\n'), 'text/csv');
 }
 
-// ---------- Ask AI: one plain-text prompt on the clipboard; nothing is sent anywhere ----------
+// ---------- AI: one plain-text prompt, copied for any chat or sent to Gemini with the trader's own key ----------
 const clip = (s, n = 300) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
-function aiPrompt(ts) {
+const scopeTxt = () => `${range === 'all' ? 'all time' : `last ${range} days`}, ${{ live: 'live trades', back: 'backtests', all: 'live and backtest' }[test]}${inst ? ', ' + inst : ''}`;
+function aiPrompt(ts, words = true) {
   const cl = ts.filter(isClosed), s = stats(ts), e = edgeScore(ts), h = habits(ts, hopt());
   const fmt = gs => gs.map(x => `${x.k} ${fR(x.totR, 1)} · ${pct(x.win)} · ${x.closed}`).join(' | ') || 'none';
   const ends = gs => { gs.sort((a, b) => b.totR - a.totR); return gs.length > 7 ? [...gs.slice(0, 4), ...gs.slice(-3)] : gs; };
@@ -218,8 +224,9 @@ function aiPrompt(ts) {
     '4. Give me 3 concrete rules for next week that I can check off.',
     '5. Ask me one question to journal about.',
     'Cite numbers, and say so when a sample is too small to trust. Results are in R: profit or loss divided by the amount risked.',
+    ...(words ? [] : ['My written notes are left out, so work from the numbers and tags.']),
     '',
-    `== HEADLINE (${range === 'all' ? 'all time' : `last ${range} days`}, ${{ live: 'live trades', back: 'backtests', all: 'live and backtest' }[test]}${inst ? ', ' + inst : ''}) ==`,
+    `== HEADLINE (${scopeTxt()}) ==`,
     `${s.n} trades (${s.closed} closed) on ${new Set(cl.map(t => t.date)).size} days`,
     `Win rate ${pct(s.win)} (${s.w}W ${s.l}L ${s.be}BE) · profit factor ${pfS(s.pf)} · expectancy ${fR(s.avgR)} per trade`,
     `Total ${fR(s.totR, 1)} · best ${fR(s.best)} · worst ${fR(s.worst)} · max drawdown ${fR(s.maxDD, 1)} · avg win ${fR(s.avgWin)} · avg loss ${fR(s.avgLoss)}`,
@@ -247,11 +254,11 @@ function aiPrompt(ts) {
     const x = S.days[d] || {}, r = x.ready && Object.keys(x.ready).length ? readiness(x.ready) : null;
     const kv = pairs => pairs.filter(p => p[1]).map(([k, v]) => `${k}: ${clip(v)}`).join(' · ');
     const meta = [x.grade && 'day grade ' + x.grade, r != null && `readiness ${r.toFixed(1)} (${readyWord(r)})`].filter(Boolean).join(' · ');
-    const lines = [kv([['Bias', x.bias], ['DOL', x.dol], ['Intention', x.intention], ['Rule', x.rule], ['Avoid', x.avoid], ['News', x.news]]), kv([['Plan', x.plan]]),
-      kv([['Went well', x.well], ['Improve', x.improve], ['Lesson', x.lesson], ['Note', x.note]]),
+    const lines = [...(words ? [kv([['Bias', x.bias], ['DOL', x.dol], ['Intention', x.intention], ['Rule', x.rule], ['Avoid', x.avoid], ['News', x.news]]), kv([['Plan', x.plan]]),
+      kv([['Went well', x.well], ['Improve', x.improve], ['Lesson', x.lesson], ['Note', x.note]])] : [kv([['Bias', x.bias]])]),
       ...ts.filter(t => t.date === d).sort(chrono).map(t => '- ' + [t.time, t.instrument, dirOf(t) > 0 ? 'long' : dirOf(t) < 0 ? 'short' : '', t.setup, ses(t), t.grade && 'grade ' + t.grade,
         isClosed(t) ? fR(rOf(t)) : 'open', t.rules === false ? 'RULE BROKEN' : 'rules kept', t.mistakes?.length && 'mistakes: ' + t.mistakes.join(', '),
-        t.emotions?.length && 'felt: ' + t.emotions.join(', '), t.why && 'why: ' + clip(t.why, 200), t.notes && 'notes: ' + clip(t.notes, 250)].filter(Boolean).join(' · '))].filter(Boolean);
+        t.emotions?.length && 'felt: ' + t.emotions.join(', '), words && t.why && 'why: ' + clip(t.why, 200), words && t.notes && 'notes: ' + clip(t.notes, 250)].filter(Boolean).join(' · '))].filter(Boolean);
     if (!lines.length) continue;
     const block = [`### ${d} ${WD[(parseYmd(d).getDay() + 6) % 7]}${meta ? ' · ' + meta : ''}`, ...lines].join('\n');
     if (block.length + 1 > room) break;
@@ -259,7 +266,44 @@ function aiPrompt(ts) {
   }
   return `${base}\n\n== JOURNAL, LAST 30 DAYS (oldest first) ==\n${out.join('\n') || '(nothing written in the last 30 days)'}\n== END ==`;
 }
-async function askAI(ts) {
+const AI_SYS = 'You are a blunt, specific trading-performance coach. Use only the journal data the trader sends. Back every point with its numbers and say when a sample is too small to trust. Short, plain sentences a trader reads in a minute. Results are in R.';
+const AI_SCHEMA = { type: 'object', required: ['summary', 'leaks', 'strengths', 'patterns', 'rules', 'question'], properties: {
+  summary: { type: 'string', description: 'Two or three sentences on where this trader stands right now' },
+  leaks: { type: 'array', description: 'The 3 biggest leaks, costliest first', items: { type: 'object', required: ['title', 'costR', 'evidence'],
+    properties: { title: { type: 'string' }, costR: { type: 'number', description: 'What it cost, in R' }, evidence: { type: 'string' } } } },
+  strengths: { type: 'array', description: 'The 3 strengths to lean on', items: { type: 'object', required: ['title', 'evidence'], properties: { title: { type: 'string' }, evidence: { type: 'string' } } } },
+  patterns: { type: 'array', description: 'Other patterns that repeat, good or bad, one sentence each with its numbers', items: { type: 'string' } },
+  rules: { type: 'array', description: '3 concrete rules for next week that can be checked off', items: { type: 'string' } },
+  question: { type: 'string', description: 'One question to journal about' },
+} };
+const lastAI = () => { try { return JSON.parse(localStorage.getItem('ai-report')); } catch { return null; } };
+let asking = false;
+async function askGemini(btn) {
+  if (asking) return;
+  asking = true; btn.disabled = true; btn.innerHTML = `${icon('sparkle', 14)} Reading your journal…`;
+  const words = !!cfg.aiWords, label = scopeTxt();
+  try {
+    const { data, model } = await askJSON(AI_SYS, aiPrompt(scope(), words), AI_SCHEMA);
+    localStorage.setItem('ai-report', JSON.stringify({ data, model, words, scope: label, day: today(), time: nowHM() }));
+  } catch (e) { toast(e.message, { err: true, ms: 7000 }); }
+  asking = false;
+  if (root && tab === 'report') draw(false);
+}
+// Gemini's text is untrusted: everything goes through esc().
+function aiCard() {
+  const r = lastAI(), d = r?.data, arr = x => (Array.isArray(x) ? x : []);
+  if (!d) return '';
+  const item = (ic, cls, title, text = '', right = '') => `<div class="habit"><span class="li-ic ${cls}">${icon(ic, 16)}</span><div>${title ? `<b>${esc(title)}</b>` : ''}${text ? `<p>${esc(text)}</p>` : ''}</div>${right}</div>`;
+  const part = (label, html) => (html ? `<div class="lbl" style="margin:16px 0 2px">${label}</div>${html}` : '');
+  return row('', card('What Gemini found', `${esc(r.scope)} · ${dateLabel(r.day)} ${r.time} · ${esc(r.model)}${r.words ? '' : ' · numbers and tags only'}`, 'var(--ac)',
+    `<p style="margin:0;line-height:1.55">${esc(d.summary)}</p>`
+    + part('Biggest leaks', arr(d.leaks).map(x => item('flame', 'loss', x.title, x.evidence, Number.isFinite(x.costR) ? `<div class="li-r"><b class="dn">${fR(-Math.abs(x.costR), 1)}</b></div>` : '')).join(''))
+    + part('Strengths to lean on', arr(d.strengths).map(x => item('trophy', 'win', x.title, x.evidence)).join(''))
+    + part('Rules for next week', arr(d.rules).map(x => item('check', 'acc', x)).join(''))
+    + part('Other patterns', arr(d.patterns).map(x => item('eye', '', '', x)).join(''))
+    + part('Journal on this', d.question ? `<p style="margin:8px 0 0;line-height:1.55;font-style:italic">${esc(d.question)}</p>` : '')));
+}
+async function copyPrompt(ts) {
   const text = aiPrompt(ts);
   const show = () => {
     const { body } = sheet(`<div class="sheet-h"><b>Prompt for your AI</b><button class="btn sm" data-close>Close</button></div><div class="sheet-b">
@@ -301,7 +345,20 @@ export default {
     root = el; tab = TABS.some(t => t[0] === p.sub) ? p.sub : 'overview';
     paint(true);
     el.oninput = e => { if (!e.target.closest('[data-seg]')) return; range = segVal(el, 'range') || 'all'; test = segVal(el, 'test') || 'live'; inst = segVal(el, 'inst'); draw(false); };
-    el.onclick = e => { const b = e.target.closest('[data-sa]'); if (b) (b.dataset.sa === 'csv' ? reportCSV : askAI)(scope()); };
+    el.onclick = e => {
+      if (e.target.closest('[data-tog="aiwords"]')) { cfg.aiWords = !cfg.aiWords; saveCfg(); } // runs before the shared handler flips the switch
+      const a = e.target.closest('[data-sa]')?.dataset.sa;
+      if (a === 'csv') reportCSV(scope());
+      else if (a === 'copy') copyPrompt(scope());
+      else if (a === 'ai') askGemini(e.target.closest('[data-sa]'));
+      else if (a === 'unkey') { setAiKey(''); toast('Key removed from this device'); draw(false); }
+    };
+    el.onsubmit = e => {
+      if (e.target.id !== 'aikf') return;
+      e.preventDefault();
+      const v = $('#aikey', el).value.trim();
+      if (v) { setAiKey(v); toast('Key saved on this device'); draw(false); }
+    };
   },
   refresh() { if (!root) return; root.classList.add('quiet'); paint(false); }, // data changed: same tab, filters and scroll, no entrance animation
   destroy() { root = null; },

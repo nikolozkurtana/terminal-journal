@@ -20,7 +20,7 @@ const commands = act => [
   { ic: 'building', t: 'Prop desk', s: 'Evaluations, funded accounts, payouts', k: '7', run: go(act, 'prop') },
   { ic: 'book', t: 'Study room', s: 'Notes, focus timer, sounds', k: '8', run: go(act, 'study') },
   { ic: 'map', t: 'Notes map', k: '9', run: go(act, 'map') },
-  { ic: 'brain', t: 'Ask AI about my journal', s: 'Copies a prompt with your stats and notes', run: go(act, 'stats/report') },
+  { ic: 'brain', t: 'Ask AI about my journal', s: 'Gemini finds the patterns in your stats and notes', run: go(act, 'stats/report') },
   { ic: 'calc', t: 'Risk calculator', s: 'Contracts for your stop and risk', run: () => act('calc') },
   { ic: 'upload', t: 'Import trades from CSV', s: 'From your broker or platform', run: () => act('import') },
   { ic: 'grid', t: 'Customize dashboard', s: 'Move and hide widgets', run: () => act('customize') },
