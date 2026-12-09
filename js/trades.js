@@ -397,6 +397,7 @@ function mapSheet(rows) {
         <div class="fld"><span>A date like 03/04/2025 means</span>${seg('dmy', [['mdy', 'Month first · 4 Mar'], ['dmy', 'Day first · 3 Apr']], dmy, 'sm')}</div>
         <label class="fld"><span>Times in this file are</span><select class="inp" id="itz">${[['local', 'My local time'], ['server', 'Broker server time · MT4 / MT5 (New York + 7 h)'], ['ny', 'New York time'], ['utc', 'UTC']]
           .map(([v, l]) => `<option value="${v}" ${v === (H.includes('swap') ? 'server' : 'local') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="fld"><span>Fees % per side, for rows without a fee</span><input class="inp num" id="ifee" inputmode="decimal" value="${esc(cfg.feePct ?? '')}" placeholder="e.g. 0.0025 of the trade’s size, in and out"></label>
         <div class="row2"><label class="fld"><span>Instrument if the file has none</span><select class="inp" id="idef">${instruments().map(x => `<option>${esc(x)}</option>`).join('')}</select></label>
           <label class="fld"><span>Risk $ per trade without a stop</span><input class="inp num" id="irisk" inputmode="decimal" value="${defRisk}" placeholder="needed for R"></label></div>
         <div class="row2"><div class="fld"><span>Type</span>${seg('itest', [['live', 'Live'], ['back', 'Backtest']], 'live', 'sm')}</div>
@@ -407,7 +408,7 @@ function mapSheet(rows) {
   const build = () => {
     const m = Object.fromEntries($$('[data-f]', body).map(s => [s.dataset.f, +s.value]));
     const dm = segVal(body, 'dmy') === 'dmy', def = $('#idef', body).value, risk = num($('#irisk', body).value), tz = $('#itz', body).value;
-    const net = m.pnl >= 0 && /^net/.test(H[m.pnl]); // a net P&L column has the fees taken off already
+    const net = m.pnl >= 0 && /^net/.test(H[m.pnl]), feeR = num($('#ifee', body).value); // a net P&L column has the fees taken off already
     const test = segVal(body, 'itest') === 'back' ? 'back' : 'live', acct = $('#iacct', body)?.value || '';
     const keys = instruments().sort((a, b) => b.length - a.length), out = [];
     let bad = 0;
@@ -426,6 +427,7 @@ function mapSheet(rows) {
       // Buy, B, BOT, Long / Sell, S, SLD, Short; an order type such as Limit or Stop says nothing about direction
       const fees = money(g('fees')), pnl = money(g('pnl')), sd = g('side'), side = /^(b(uy|ot|ought)?|l(ong)?)\b/i.test(sd) ? 1 : /^s(ell|old|ld|hort)?\b/i.test(sd) ? -1 : 0;
       if (fees) t.fees = Math.abs(fees);
+      else if (feeR > 0 && !net && t.entry != null && t.contracts > 0) t.fees = +((feeR / 100) * t.contracts * (t.pv || 1) * (t.entry + (t.exit ?? t.entry))).toFixed(2); // charged on the way in and out
       if (side) t.side = side; // direction when there's no stop; without a P&L column, usdOf prices the trade from it
       if (pnl != null) t.pnl = +(pnl - (net ? 0 : t.fees || 0)).toFixed(2);
       if (!stopPts(t) && risk > 0) t.risk = risk;
@@ -439,7 +441,7 @@ function mapSheet(rows) {
     const { list, bad, dupes } = build();
     $('#ipv', body).innerHTML = (list.length ? list.slice(0, 5).map(t => `<div class="kvl" style="padding:5px 0"><span>${esc(dateLabel(t.date))}${t.time ? ' ' + esc(t.time) : ''} · ${esc(t.instrument || '—')}</span>
         <b><span class="${tone(usdOf(t))}">${f$(usdOf(t))}</span> · <span class="${tone(rOf(t))}">${rOf(t) == null ? 'no R' : fR(rOf(t))}</span></b></div>`).join('') : `<p class="empty">${dupes ? 'Everything in this file is already in the journal.' : 'No rows can be read with these columns yet. Start with the date column.'}</p>`)
-      + `<p class="hint">${list.length} to import${dupes ? ` · ${dupes} already in the journal` : ''}${bad ? ` · ${bad} rows without a readable date` : ''}${list.some(t => rOf(t) == null) ? ' · rows without R need a stop column or a risk $' : ''}</p>`;
+      + `<p class="hint">${list.length} to import${list.length ? ` · net ${f$(list.reduce((a, t) => a + (usdOf(t) || 0), 0))}${list.some(t => t.fees) ? ` after ${f$(list.reduce((a, t) => a + (t.fees || 0), 0), false)} fees` : ''}` : ''}${dupes ? ` · ${dupes} already in the journal` : ''}${bad ? ` · ${bad} rows without a readable date` : ''}${list.some(t => rOf(t) == null) ? ' · rows without R need a stop column or a risk $' : ''}</p>`;
   };
   body.addEventListener('input', preview);
   let busy = false; // a double click would import twice
@@ -449,6 +451,7 @@ function mapSheet(rows) {
     if (!list.length) return toast(dupes ? 'Every row is already in the journal' : 'Nothing to import yet', { err: true });
     busy = true;
     try { await saveTrades(list); } catch (err) { busy = false; return toast('Import failed: ' + err.message, { err: true }); }
+    cfg.feePct = $('#ifee', body).value.trim(); saveCfg(); // the same broker next time
     await closeLayer();
     const ids = list.map(t => t.id);
     toast(`Imported ${list.length} trade${list.length > 1 ? 's' : ''}`, { action: 'Undo', onAction: () => deleteTrades(ids) });
