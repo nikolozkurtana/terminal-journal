@@ -60,4 +60,18 @@ assert.strictEqual(J.sessionAt('2026-12-08', '05:30'), 'Asia');   // 20:30 NY
 assert.strictEqual(J.sessionAt('2026-12-07', '14:00'), 'Other');  // 05:00 NY
 
 assert.deepStrictEqual(J.linksIn('see [[Silver Bullet]] and [[ FVG rules ]]'), ['silver bullet', 'fvg rules']);
+assert.ok(J.hasPlan({ intention: 'Only A+' }) && !J.hasPlan({}) && J.hasReview({ grade: 'A' }));
+
+// Money cells from broker files and form fields
+assert.deepStrictEqual(['$(1,250.50)', '1,250', '1,250,000', '+1,250', '12,5', '0,125', '21000,25', '1.234,50', '1,234.50', '-40', '−40', '$51.00', '(40.00)', '', '—'].map(J.money),
+  [-1250.5, 1250, 1250000, 1250, 12.5, 0.125, 21000.25, 1234.5, 1234.5, -40, -40, 51, -40, null, null]);
+
+// File times → local (Tbilisi is UTC+4 all year)
+assert.deepStrictEqual(J.localFrom('2026-12-01', '17:35', 'server'), ['2026-12-01', '19:35']); // MT5 in winter, GMT+2: 10:35 New York
+assert.deepStrictEqual(J.localFrom('2026-07-01', '17:35', 'server'), ['2026-07-01', '18:35']); // in summer, GMT+3: still 10:35 New York
+assert.strictEqual(J.sessionAt(...J.localFrom('2026-12-01', '17:35', 'server')), 'NY AM');
+assert.deepStrictEqual(J.localFrom('2026-12-01', '23:30', 'utc'), ['2026-12-02', '03:30']);
+assert.deepStrictEqual(J.localFrom('2026-12-04', '15:30', 'ny'), ['2026-12-05', '00:30']); // a late NY PM trade lands on Saturday here
+assert.deepStrictEqual(J.localFrom('2026-12-04', '15:30', 'local'), ['2026-12-04', '15:30']);
+assert.deepStrictEqual(J.localFrom('2026-12-04', '', 'server'), ['2026-12-04', '']);
 console.log('all tests passed');

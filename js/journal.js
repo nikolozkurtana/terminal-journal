@@ -1,19 +1,19 @@
-// Journal: calendar + day plan/review (autosaved), weekly reviews, notes.
+// Journal: calendar + day plan/review (autosaved), weekly reviews.
 import { stats, mondayOf, addDays, parseYmd, ymd, rOf } from './core.js';
 import { S, cfg, saveDay, saveNote } from './db.js';
 import { $, $$, esc, fR, f$, pct, tone, icon, seg, segVal, chips, chipVals, sheet, today, dateLabel, relDay, MOODS, toast, initials } from './ui.js';
 import { tradeItem, hasPlan, hasReview, catColor, firstLine } from './parts.js';
-import { openNote } from './notes.js';
 
-let mode = 'days', sel = today(), month = sel.slice(0, 7), cat = '', nq = '';
-const dayStats = d => stats(S.trades.filter(t => t.date === d));
+let mode = 'days', sel = today(), month = sel.slice(0, 7);
+const live = () => S.trades.filter(t => t.test !== 'back'); // backtests never count in the journal
+const dayStats = d => stats(live().filter(t => t.date === d));
 const segT = (...a) => seg(...a).replace('data-seg=', 'data-toggle data-seg=');
 
 // ---------- calendar ----------
 function calendar() {
   const first = parseYmd(month + '-01'), start = mondayOf(month + '-01');
   const last = addDays(ymd(new Date(first.getFullYear(), first.getMonth() + 1, 1)), -1), end = addDays(mondayOf(last), 6);
-  const ms = stats(S.trades.filter(t => t.date.startsWith(month)));
+  const ms = stats(live().filter(t => t.date.startsWith(month)));
   let cells = ['M', 'T', 'W', 'T', 'F', 'S', 'S', 'Σ'].map(d => `<div class="cal-wd">${d}</div>`).join(''), g = 0, r = 0;
   for (let d = start; d <= end; d = addDays(d, 1)) {
     const s = dayStats(d), v = s.closed ? s.totR : 0, cls = !s.n ? '' : v > 0.0001 ? 'g' : v < -0.0001 ? 'r' : '', D = S.days[d];
@@ -22,7 +22,7 @@ function calendar() {
       aria-label="${dateLabel(d)}${s.n ? `, ${s.n} trades, ${fR(s.totR)}` : ''}"><b>${+d.slice(8)}</b>${s.n ? `<span>${fR(s.totR, 1)}</span>` : ''}
       <div class="dots">${hasPlan(D) ? '<i style="background:var(--blue)"></i>' : ''}${hasReview(D) ? '<i style="background:var(--violet)"></i>' : ''}</div></button>`;
     if (parseYmd(d).getDay() === 0) {
-      const mon = addDays(d, -6), w = stats(S.trades.filter(t => t.date >= mon && t.date <= d));
+      const mon = addDays(d, -6), w = stats(live().filter(t => t.date >= mon && t.date <= d));
       cells += `<button class="cw" data-week="${mon}" aria-label="Week of ${dateLabel(mon)} review">${w.n ? `<b class="${tone(w.totR)}">${fR(w.totR, 1)}</b>` : ''}<span>${S.notes.some(n => n.id === 'week-' + mon) ? '✓' : 'review'}</span></button>`;
     }
   }
@@ -43,7 +43,7 @@ function dayHead(d) {
     <div class="day-chips">${s.n ? `<span class="pill mono ${tone(s.totR)}">${fR(s.totR)}</span><span class="pill mono">${f$(s.usd)}</span><span class="pill">${s.n} trade${s.n > 1 ? 's' : ''}</span>` : '<span class="pill">No trades</span>'}</div>`;
 }
 function dayTrades(d) {
-  const ts = S.trades.filter(t => t.date === d), s = stats(ts), lim = cfg.dailyLossR;
+  const ts = live().filter(t => t.date === d), s = stats(ts), lim = cfg.dailyLossR;
   return `${lim && s.totR <= -lim ? `<div class="warn" style="margin:0 0 10px">${icon('alert', 16)}<span>Daily loss limit hit (${fR(s.totR)}). The best trade now is no trade.</span></div>` : ''}
     ${cfg.maxTrades && ts.length >= cfg.maxTrades ? `<div class="warn amber" style="margin:0 0 10px">${icon('alert', 16)}<span>${ts.length} of ${cfg.maxTrades} max trades taken.</span></div>` : ''}
     ${ts.map(t => tradeItem(t, { date: false })).join('') || '<p class="empty">No trades this day.</p>'}
@@ -73,7 +73,7 @@ function dayEditor(d) {
 
 // ---------- weeks ----------
 export function openWeek(mon) {
-  const sun = addDays(mon, 6), ts = S.trades.filter(t => t.date >= mon && t.date <= sun), s = stats(ts);
+  const sun = addDays(mon, 6), ts = live().filter(t => t.date >= mon && t.date <= sun), s = stats(ts);
   const id = 'week-' + mon, w = S.notes.find(n => n.id === id) || { id, kind: 'week', week: mon, title: 'Week of ' + dateLabel(mon, { day: 'numeric', month: 'short', year: 'numeric' }) };
   const days = [...Array(7)].map((_, i) => addDays(mon, i));
   const { L, body } = sheet(`<div class="sheet-h"><button class="btn sm" data-close>${icon('left', 14)} Done</button><b>${esc(w.title)}</b><span class="saved" id="wsv">${w.updated ? 'Saved' : ''}</span></div>
@@ -102,9 +102,9 @@ export function openWeek(mon) {
   L.onClose = () => { if (timer) { clearTimeout(timer); save(); } };
 }
 function weeksView() {
-  const mons = new Set([mondayOf(today()), ...S.trades.map(t => mondayOf(t.date)), ...S.notes.filter(n => n.kind === 'week').map(n => n.week)]);
+  const mons = new Set([mondayOf(today()), ...live().map(t => mondayOf(t.date)), ...S.notes.filter(n => n.kind === 'week').map(n => n.week)]);
   return [...mons].sort().reverse().map(m => {
-    const ts = S.trades.filter(t => t.date >= m && t.date <= addDays(m, 6)), s = stats(ts), wn = S.notes.find(n => n.id === 'week-' + m);
+    const ts = live().filter(t => t.date >= m && t.date <= addDays(m, 6)), s = stats(ts), wn = S.notes.find(n => n.id === 'week-' + m);
     const bars = [...Array(5)].map((_, i) => stats(ts.filter(t => t.date === addDays(m, i))).totR), mx = Math.max(0.5, ...bars.map(Math.abs));
     return `<button class="card li" style="margin:0 0 10px;width:100%;padding:14px 16px" data-week="${m}">
       <span class="li-m"><div class="li-t">Week of ${dateLabel(m, { day: 'numeric', month: 'short', year: 'numeric' })}</div>
@@ -114,32 +114,14 @@ function weeksView() {
   }).join('');
 }
 
-// ---------- notes ----------
-function notesList() {
-  const q = nq.toLowerCase();
-  const ns = S.notes.filter(n => n.kind !== 'week' && (!cat || n.cat === cat) && (!q || `${n.title} ${n.body} ${(n.tags || []).join(' ')}`.toLowerCase().includes(q)));
-  return ns.length ? `<div class="ngrid">${ns.map(n => `<button class="nc" data-act="note" data-id="${esc(n.id)}">
-      <div class="nc-m"><span style="display:flex;align-items:center;gap:7px"><span class="dotc" style="--c:${catColor(n.cat, cfg.categories)}"></span>${esc(n.cat || 'Note')}</span><span>${n.updated ? relDay(ymd(new Date(n.updated))) : ''}</span></div>
-      <h4>${esc(n.title || 'Untitled')}</h4><p>${esc(n.body || '')}</p>
-      ${n.tags?.length ? `<div class="nc-m" style="margin-top:10px;justify-content:flex-start;gap:8px">${n.tags.slice(0, 4).map(t => '#' + esc(t)).join(' ')}</div>` : ''}</button>`).join('')}</div>`
-    : `<div class="card"><p class="empty">${S.notes.some(n => n.kind !== 'week') ? 'No notes match.' : 'Notes are for everything that isn’t a single day: your playbook, psychology rules, ideas, market observations. Each one becomes a star on your map.'}</p></div>`;
-}
-
 // ---------- page ----------
 let root;
 function draw() {
-  const sub = mode === 'days' ? 'Plan before, review after. Every day.' : mode === 'weeks' ? 'Zoom out once a week.' : 'Your playbook, psychology and ideas.';
   root.innerHTML = `<div class="pg">
-    <header class="ph"><div><h1>Journal</h1><p>${sub}</p></div><button class="av" data-act="profile" aria-label="Profile">${esc(initials(cfg.name))}</button></header>
-    <div style="max-width:380px;margin-bottom:16px">${seg('jm', [['days', 'Days'], ['weeks', 'Weeks'], ['notes', 'Notes']], mode)}</div>
-    <div id="jb">${mode === 'days' ? `<div class="jr"><div class="card jr-cal" id="jc">${calendar()}</div><div id="je">${dayEditor(sel)}</div></div>`
-      : mode === 'weeks' ? weeksView()
-      : `<div style="display:flex;gap:10px;margin-bottom:12px"><div class="search" style="flex:1">${icon('search', 16)}<input class="inp" id="nq" type="search" placeholder="Search notes…" value="${esc(nq)}"></div>
-          <button class="btn pri" data-act="new-note">${icon('plus', 15)} Note</button></div>
-          <div class="chips scroll" style="margin-bottom:14px"><button class="chip ${!cat ? 'on' : ''}" data-cat="">All</button>${cfg.categories.map(c => `<button class="chip ${cat === c ? 'on' : ''}" style="--c:${catColor(c, cfg.categories)}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
-          <div id="nl">${notesList()}</div>`}</div></div>`;
-  const q = $('#nq', root);
-  if (q) q.oninput = e => { nq = e.target.value.trim(); $('#nl', root).innerHTML = notesList(); };
+    <header class="ph"><div><h1>Journal</h1><p>${mode === 'days' ? 'Plan before, review after. Every day.' : 'Zoom out once a week.'}</p></div>
+      <div class="ph-r"><a class="btn" href="#/study">${icon('book', 15)} Notes</a><button class="btn ac" data-act="share-week" data-week="${mondayOf(mode === 'days' ? sel : today())}">${icon('share', 15)} Share week</button></div></header>
+    <div style="max-width:260px;margin-bottom:16px">${seg('jm', [['days', 'Days'], ['weeks', 'Weeks']], mode)}</div>
+    <div id="jb">${mode === 'days' ? `<div class="jr"><div class="card jr-cal" id="jc">${calendar()}</div><div id="je">${dayEditor(sel)}</div></div>` : weeksView()}</div></div>`;
 }
 
 let timer, pending = {};
@@ -153,7 +135,7 @@ async function flush(d) {
 export default {
   render(el, params) {
     root = el;
-    if (params.sub === 'weeks' || params.sub === 'notes') mode = params.sub;
+    if (params.sub === 'weeks') mode = 'weeks';
     else if (/^\d{4}-\d\d-\d\d$/.test(params.sub || '')) { mode = 'days'; sel = params.sub; month = sel.slice(0, 7); }
     draw();
     root.oninput = e => {
@@ -167,13 +149,13 @@ export default {
       const d = sel; clearTimeout(timer); timer = setTimeout(() => flush(d), 450);
     };
     root.onclick = e => {
-      const b = e.target.closest('[data-d],[data-m],[data-week],[data-cat]');
-      if (!b) return;
+      const b = e.target.closest('[data-d],[data-m],[data-week]');
+      if (!b || b.dataset.act) return; // the Share week button is main's
       if (b.dataset.week) return openWeek(b.dataset.week);
-      if (b.dataset.cat !== undefined) { cat = b.dataset.cat; $$('[data-cat]', root).forEach(x => x.classList.toggle('on', x === b)); $('#nl', root).innerHTML = notesList(); return; }
       if (b.dataset.m) { const p = parseYmd(month + '-01'); p.setMonth(p.getMonth() + +b.dataset.m); month = ymd(p).slice(0, 7); $('#jc', root).innerHTML = calendar(); return; }
       if (b.dataset.d) {
         flushNow(); sel = b.dataset.d;
+        const sw = $('[data-act="share-week"]', root); if (sw) sw.dataset.week = mondayOf(sel);
         if (!sel.startsWith(month)) month = sel.slice(0, 7);
         history.replaceState(history.state, '', '#/journal/' + sel);
         $('#jc', root).innerHTML = calendar(); $('#je', root).innerHTML = dayEditor(sel);
@@ -184,8 +166,7 @@ export default {
   refresh() {
     if (!root || !root.isConnected) return;
     if (mode === 'days') { $('#jc', root).innerHTML = calendar(); const h = $('#dh', root); if (h) h.innerHTML = dayHead(sel); const tr = $('#dtr', root); if (tr) tr.innerHTML = dayTrades(sel); }
-    else if (mode === 'weeks') $('#jb', root).innerHTML = weeksView();
-    else $('#nl', root).innerHTML = notesList();
+    else $('#jb', root).innerHTML = weeksView();
   },
   destroy() { flushNow(); },
 };

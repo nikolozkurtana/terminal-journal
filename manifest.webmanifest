@@ -13,6 +13,8 @@
   ],
   "shortcuts": [
     { "name": "New trade", "short_name": "Trade", "url": "./#new", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
-    { "name": "Today’s journal", "short_name": "Journal", "url": "./#/journal", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+    { "name": "Start session", "short_name": "Session", "url": "./#/session", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Today’s journal", "short_name": "Journal", "url": "./#/journal", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Markets", "short_name": "Markets", "url": "./#/markets", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
   ]
 }

@@ -1,21 +1,36 @@
 // Command palette (Ctrl K, /, or any search button): jump to a trade, note or journal day, or run a command.
-import { rOf, mondayOf } from './core.js';
+import { mondayOf } from './core.js';
 import { S } from './db.js';
-import { $, $$, esc, icon, fR, tone, pushLayer, closeLayer, relDay, dateLabel, today } from './ui.js';
+import { $, $$, esc, icon, fu, uv, tone, pushLayer, closeLayer, relDay, dateLabel, today } from './ui.js';
 import { hasPlan, hasReview, firstLine } from './parts.js';
 
+const go = (act, path) => () => act('go', { path });
 const commands = act => [
-  { ic: 'plus', t: 'New trade', k: 'N', run: () => act('new-trade') },
+  { ic: 'plus', t: 'Log a trade', k: 'N', run: () => act('new-trade') },
   { ic: 'note', t: 'New note', run: () => act('new-note') },
   { ic: 'sun', t: 'Today’s journal', s: 'Plan before, review after', run: () => act('day') },
   { ic: 'calendar', t: 'Weekly review', s: 'This week', run: () => act('week', { week: mondayOf(today()) }) },
-  { ic: 'home', t: 'Home', k: '1', run: () => act('go', { path: 'home' }) },
-  { ic: 'journal', t: 'Journal', k: '2', run: () => act('go', { path: 'journal' }) },
-  { ic: 'trades', t: 'Trades', k: '3', run: () => act('go', { path: 'trades' }) },
-  { ic: 'stats', t: 'Stats', k: '4', run: () => act('go', { path: 'stats' }) },
-  { ic: 'map', t: 'Notes map', k: '5', run: () => act('go', { path: 'map' }) },
-  { ic: 'book', t: 'All notes', run: () => act('go', { path: 'journal/notes' }) },
-  { ic: 'user', t: 'Profile and settings', s: 'Account, risk, instruments, lists', run: () => act('profile') },
+  { ic: 'share', t: 'Share this week', s: 'A card with your week’s numbers', run: () => act('share-week') },
+  { ic: 'home', t: 'Dashboard', k: '1', run: go(act, 'home') },
+  { ic: 'play', t: 'Start session', s: 'Readiness, checklist, game plan', k: '2', run: go(act, 'session') },
+  { ic: 'journal', t: 'Journal', k: '3', run: go(act, 'journal') },
+  { ic: 'trades', t: 'My trades', s: 'List, days, months, highlights', k: '4', run: go(act, 'trades') },
+  { ic: 'stats', t: 'Analytics', s: 'Overview, edge, mind, breakdowns, reports', k: '5', run: go(act, 'stats') },
+  { ic: 'globe', t: 'Markets', s: 'Charts, sessions, news, calendar', k: '6', run: go(act, 'markets') },
+  { ic: 'building', t: 'Prop desk', s: 'Evaluations, funded accounts, payouts', k: '7', run: go(act, 'prop') },
+  { ic: 'book', t: 'Study room', s: 'Notes, focus timer, sounds', k: '8', run: go(act, 'study') },
+  { ic: 'map', t: 'Notes map', k: '9', run: go(act, 'map') },
+  { ic: 'brain', t: 'Ask AI about my journal', s: 'Copies a prompt with your stats and notes', run: go(act, 'stats/report') },
+  { ic: 'calc', t: 'Risk calculator', s: 'Contracts for your stop and risk', run: () => act('calc') },
+  { ic: 'upload', t: 'Import trades from CSV', s: 'From your broker or platform', run: () => act('import') },
+  { ic: 'grid', t: 'Customize dashboard', s: 'Move and hide widgets', run: () => act('customize') },
+  { ic: 'palette', t: 'Looks', s: 'Themes, accent, background, motion', run: () => act('looks') },
+  { ic: 'mail', t: 'Mailbox', run: () => act('mail') },
+  { ic: 'eyeoff', t: 'Privacy mode', s: 'Hide dollar amounts', k: 'P', run: () => act('priv') },
+  { ic: 'refresh', t: 'Show results in R', run: () => act('unit', { u: 'R' }) },
+  { ic: 'refresh', t: 'Show results in dollars', run: () => act('unit', { u: '$' }) },
+  { ic: 'refresh', t: 'Show results in % of account', run: () => act('unit', { u: '%' }) },
+  { ic: 'user', t: 'Profile and settings', s: 'Rank, account, risk, instruments, lists', run: () => act('profile') },
   { ic: 'download', t: 'Back up journal', s: 'Download a .json file', run: () => act('backup') },
   { ic: 'download', t: 'Export trades to CSV', run: () => act('csv') },
 ];
@@ -23,10 +38,10 @@ const commands = act => [
 function records(act) {
   const out = [];
   for (const t of S.trades) {
-    const r = rOf(t);
-    out.push({ g: 'Trades', ic: 'trades', t: t.setup || 'Trade', s: [relDay(t.date), t.time, t.instrument, t.session].filter(Boolean).join(' · '),
-      r: `<b class="mono ${tone(r)}" style="font-size:12px">${r == null ? 'open' : fR(r)}</b>`,
-      hay: [t.instrument, t.session, t.notes, t.date, dateLabel(t.date), t.grade, ...(t.mistakes || []), ...(t.model || []), ...(t.emotions || [])].join(' '),
+    const v = uv(t);
+    out.push({ g: 'Trades', ic: 'trades', t: t.setup || 'Trade', s: [relDay(t.date), t.time, t.instrument, t.session, t.test === 'back' && 'Backtest'].filter(Boolean).join(' · '),
+      r: `<b class="mono ${tone(v)}" style="font-size:12px">${v == null ? 'open' : fu(v)}</b>`,
+      hay: [t.instrument, t.session, t.notes, t.why, t.date, dateLabel(t.date), t.grade, ...(t.mistakes || []), ...(t.model || []), ...(t.emotions || [])].join(' '),
       at: t.updated || 0, run: () => act('trade', { id: t.id }) });
   }
   for (const n of S.notes) out.push(n.kind === 'week'

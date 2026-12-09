@@ -1,0 +1,179 @@
+// Looks: theme, accent, card style, background, motion and result colours. Applied at start and live from the Looks sheet.
+import { cfg, saveCfg, getImg, putImg, delImg } from './db.js';
+import { $, $$, esc, icon, sheet, toast, compress, tog } from './ui.js';
+
+const BASE = { theme: 'void', accent: '#7c5cff', cards: 'glass', bg: 'stars', parallax: true, glide: true, trail: false, win: '#2fe6a0', loss: '#ff5468' };
+const ACCENTS = ['#7c5cff', '#a45cff', '#3d86ff', '#22d3ee', '#2fe6a0', '#fbbf24', '#ff7a1a', '#ff5468', '#f472b6', '#e8e8ec'];
+const THEMES = [['void', 'Void', '#000', 'Pure black'], ['midnight', 'Midnight', '#03060f', 'Blue-black'], ['graphite', 'Graphite', '#0b0b0d', 'Soft charcoal'], ['nebula', 'Nebula', '#030208', 'Coloured haze']];
+const CARDS = [['glass', 'Glass', 'Soft gradient'], ['solid', 'Solid', 'Opaque panels'], ['outline', 'Outline', 'Borders only'], ['frost', 'Frost', 'Blurred glass']];
+const BGS = [['stars', 'Stars', 'Seeded starfield'], ['grid', 'Grid', 'Dotted grid'], ['none', 'Plain', 'Nothing at all'], ['image', 'Image', 'Your own picture']];
+const PAIRS = [['#2fe6a0', '#ff5468', 'Classic'], ['#3d86ff', '#ff7a1a', 'Colour-blind safe'], ['#22d3ee', '#f472b6', 'Neon'], ['#e8e8ec', '#6c6c76', 'Mono']];
+const PRESETS = [
+  ['Deep space', { theme: 'void', accent: '#7c5cff', cards: 'glass', bg: 'stars' }],
+  ['Midnight desk', { theme: 'midnight', accent: '#3d86ff', cards: 'frost', bg: 'stars' }],
+  ['Green screen', { theme: 'graphite', accent: '#2fe6a0', cards: 'outline', bg: 'grid' }],
+  ['Ember', { theme: 'nebula', accent: '#ff7a1a', cards: 'glass', bg: 'stars' }],
+  ['Paper black', { theme: 'graphite', accent: '#e8e8ec', cards: 'solid', bg: 'none' }],
+];
+const KEYS = Object.keys(BASE);
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rgba = (hex, a) => { const n = parseInt(String(hex).slice(1, 7), 16) || 0; return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+
+export function applyLooks() {
+  const L = cfg.look, h = document.documentElement;
+  h.dataset.theme = L.theme;
+  h.style.setProperty('--ac', L.accent);
+  h.style.setProperty('--green', L.win);
+  h.style.setProperty('--red', L.loss);
+  for (const c of ['solid', 'outline', 'frost']) h.classList.toggle('cards-' + c, L.cards === c);
+  document.body.classList.toggle('glide', !!L.glide);
+  $('meta[name=theme-color]')?.setAttribute('content', THEMES.find(t => t[0] === L.theme)?.[2] || '#000');
+  if (!L.parallax) ['#sky', '#bgimg'].forEach(s => $(s) && ($(s).style.transform = ''));
+  drawSky(); bgImage(); trail(L.trail);
+}
+
+// ---------- background ----------
+function drawSky() {
+  const c = $('#sky'), L = cfg.look;
+  if (!c) return;
+  c.style.display = L.bg === 'stars' || L.bg === 'grid' ? '' : 'none';
+  if (c.style.display) return;
+  const d = Math.min(devicePixelRatio || 1, 2), w = innerWidth + 48, h = innerHeight + 48;
+  c.width = Math.round(w * d); c.height = Math.round(h * d);
+  const g = c.getContext('2d');
+  g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+  const glow = (x, y, r, col, a) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, rgba(col, a)); gr.addColorStop(1, rgba(col, 0)); g.fillStyle = gr; g.fillRect(0, 0, w, h); };
+  glow(w * 0.5, -h * 0.15, Math.max(w, h) * 0.65, L.accent, L.theme === 'nebula' ? 0.16 : 0.07);
+  if (L.theme === 'nebula') { glow(w * 0.08, h * 0.85, w * 0.5, '#f472b6', 0.06); glow(w * 0.95, h * 0.45, w * 0.45, '#22d3ee', 0.05); }
+  if (L.bg === 'grid') {
+    g.fillStyle = 'rgba(255,255,255,.075)';
+    for (let x = 14; x < w; x += 28) for (let y = 14; y < h; y += 28) g.fillRect(x, y, 1.3, 1.3);
+    return;
+  }
+  let s = 7; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); // seeded: the same sky every visit
+  const n = Math.round((w * h) / 2400);
+  for (let i = 0; i < n; i++) {
+    const x = r() * w, y = r() * h, z = r() ** 3, rad = z * 1.4 + 0.25, a = 0.12 + r() * 0.55, t = r();
+    g.fillStyle = t < 0.07 ? L.accent : t < 0.14 ? '#9ec5ff' : '#fff';
+    g.globalAlpha = a; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+    if (z > 0.72) { g.globalAlpha = a * 0.18; g.beginPath(); g.arc(x, y, rad * 4, 0, 7); g.fill(); }
+  }
+  g.globalAlpha = 1;
+}
+async function bgImage() {
+  const el = $('#bgimg');
+  if (!el) return;
+  const im = cfg.look.bg === 'image' ? await getImg('bg').catch(() => null) : null;
+  el.style.backgroundImage = im ? `url("${im.data}")` : '';
+  el.style.display = im ? '' : 'none';
+}
+let rt = 0;
+addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { drawSky(); sizeTrail(); }, 200); });
+
+// ---------- parallax + cursor trail (mouse only) ----------
+let pf = 0;
+addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse') return;
+  if (trc) { pts.push({ x: e.clientX, y: e.clientY, a: 1 }); if (pts.length > 36) pts.shift(); traf ||= requestAnimationFrame(drawTrail); }
+  if (!cfg.look.parallax || reduced() || pf) return;
+  pf = requestAnimationFrame(() => {
+    pf = 0;
+    const dx = (e.clientX / innerWidth - 0.5) * -18, dy = (e.clientY / innerHeight - 0.5) * -18;
+    const sky = $('#sky'), img = $('#bgimg');
+    if (sky) sky.style.transform = `translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0)`;
+    if (img) img.style.transform = `translate3d(${(dx * 0.5).toFixed(1)}px,${(dy * 0.5).toFixed(1)}px,0)`;
+  });
+}, { passive: true });
+let trc = null, pts = [], traf = 0;
+function trail(on) {
+  if (!on || reduced() || !matchMedia('(pointer: fine)').matches) { trc?.remove(); trc = null; pts = []; return; }
+  if (trc) return;
+  trc = document.createElement('canvas'); trc.id = 'trail'; trc.setAttribute('aria-hidden', 'true');
+  document.body.append(trc); sizeTrail();
+}
+function sizeTrail() {
+  if (!trc) return;
+  const d = Math.min(devicePixelRatio || 1, 2);
+  trc.width = innerWidth * d; trc.height = innerHeight * d;
+  trc.getContext('2d').setTransform(d, 0, 0, d, 0, 0);
+}
+function drawTrail() {
+  traf = 0;
+  if (!trc) return;
+  const g = trc.getContext('2d');
+  g.clearRect(0, 0, innerWidth, innerHeight);
+  g.lineCap = 'round'; g.strokeStyle = cfg.look.accent; g.shadowColor = cfg.look.accent; g.shadowBlur = 12;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    g.globalAlpha = Math.max(0, b.a) * 0.7; g.lineWidth = Math.max(0.5, b.a * 4);
+    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+  }
+  pts.forEach(p => (p.a -= 0.06)); pts = pts.filter(p => p.a > 0);
+  g.globalAlpha = 1; g.shadowBlur = 0;
+  if (pts.length) traf = requestAnimationFrame(drawTrail);
+}
+
+// ---------- the Looks sheet ----------
+const cur = () => Object.fromEntries(KEYS.map(k => [k, cfg.look[k]]));
+function set(patch, quiet = false) {
+  Object.assign(cfg.look, patch); saveCfg(); applyLooks();
+  if (!quiet) dispatchEvent(new Event('cfg')); // pages redraw charts in the new colours
+}
+const optB = (key, [v, l, sub], pv = '') => `<button type="button" data-k="${key}" data-v="${v}" class="${cfg.look[key] === v ? 'on' : ''}">${pv}${l}<small>${sub}</small></button>`;
+const swatch = (v, on) => `<button type="button" class="swc ${on ? 'on' : ''}" data-k="accent" data-v="${v}" style="background:${v}" aria-label="Accent ${v}"></button>`;
+function body() {
+  const L = cfg.look, same = p => Object.entries(p).every(([k, v]) => L[k] === v);
+  return `<div class="lbl" style="margin-bottom:8px">Presets</div>
+    <div class="opt">${PRESETS.map(([n, p]) => `<button type="button" data-preset="${esc(n)}" class="${same(p) ? 'on' : ''}"><div class="pv" style="background:radial-gradient(90% 120% at 50% 0,${rgba(p.accent, 0.45)},${THEMES.find(t => t[0] === p.theme)[2]} 70%)"></div>${esc(n)}<small>${p.cards} · ${p.bg}</small></button>`).join('')}
+      ${L.saved.map((s, i) => `<button type="button" data-saved="${i}" class="${same(s.look) ? 'on' : ''}"><div class="pv" style="background:radial-gradient(90% 120% at 50% 0,${rgba(s.look.accent, 0.45)},#000 70%)"></div>${esc(s.name)}<small><span data-unsave="${i}" role="button" tabindex="0" style="text-decoration:underline">remove</span></small></button>`).join('')}</div>
+    <button class="btn sm" id="lk-save" style="margin-top:10px">${icon('plus', 13, 2)} Save this look</button>
+    <div class="lbl" style="margin:24px 0 10px">Accent</div>
+    <div class="sws">${ACCENTS.map(a => swatch(a, L.accent === a)).join('')}
+      <label class="swc ${ACCENTS.includes(L.accent) ? '' : 'on'}" style="background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red);cursor:pointer;position:relative" data-tip="Any colour"><input type="color" id="lk-c" value="${L.accent}" style="opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer"></label></div>
+    <div class="lbl" style="margin:24px 0 10px">Theme</div>
+    <div class="opt">${THEMES.map(t => optB('theme', [t[0], t[1], t[3]], `<div class="pv" style="background:${t[2]}"></div>`)).join('')}</div>
+    <div class="lbl" style="margin:24px 0 10px">Cards</div>
+    <div class="opt">${CARDS.map(c => optB('cards', c)).join('')}</div>
+    <div class="lbl" style="margin:24px 0 10px">Background</div>
+    <div class="opt">${BGS.map(b => optB('bg', b)).join('')}</div>
+    ${L.bg === 'image' ? `<div style="display:flex;gap:8px;margin-top:10px"><label class="btn sm">${icon('image', 14)} Choose picture<input type="file" accept="image/*" id="lk-img" hidden></label><button class="btn sm ghost" id="lk-noimg">Remove picture</button></div>` : ''}
+    <div class="lbl" style="margin:24px 0 10px">Win and loss colours</div>
+    <div class="opt">${PAIRS.map(([w, l, n]) => `<button type="button" data-pair="${w},${l}" class="${L.win === w && L.loss === l ? 'on' : ''}"><div class="pv" style="background:linear-gradient(90deg,${w} 0 50%,${l} 50%)"></div>${n}<small>${n === 'Colour-blind safe' ? 'Blue and orange' : 'Up and down'}</small></button>`).join('')}</div>
+    <div class="lbl" style="margin:24px 0 4px">Motion</div>
+    <div class="tog-r"><span>Parallax background<small class="t3" style="display:block;font-size:11.5px">The sky drifts a little with your mouse</small></span>${tog('parallax', L.parallax)}</div>
+    <div class="tog-r"><span>Glide in<small class="t3" style="display:block;font-size:11.5px">Cards float up when a page opens</small></span>${tog('glide', L.glide)}</div>
+    <div class="tog-r"><span>Cursor trail<small class="t3" style="display:block;font-size:11.5px">A comet tail in your accent colour</small></span>${tog('trail', L.trail)}</div>
+    <button class="btn ghost sm" id="lk-reset" style="margin-top:18px">${icon('undo', 14)} Back to default</button>`;
+}
+export function openLooks() {
+  const { body: el } = sheet(`<div class="sheet-h"><b>Looks</b><button class="btn sm" data-close>Done</button></div><div class="sheet-b" id="lk"></div>`, { cls: 'narrow' });
+  const box = $('#lk', el), draw = () => { const y = box.scrollTop; box.innerHTML = body(); box.scrollTop = y; };
+  draw();
+  box.addEventListener('click', async e => {
+    const b = e.target.closest('button, [data-unsave]');
+    if (!b) return;
+    const d = b.dataset;
+    if (d.unsave != null) { e.stopPropagation(); cfg.look.saved.splice(+d.unsave, 1); saveCfg(); return draw(); }
+    if (d.k) set({ [d.k]: d.v });
+    else if (d.preset) set(PRESETS.find(p => p[0] === d.preset)[1]);
+    else if (d.saved) set(cfg.look.saved[+d.saved].look);
+    else if (d.pair) { const [w, l] = d.pair.split(','); set({ win: w, loss: l }); }
+    else if (d.tog) return set({ [d.tog]: !b.classList.contains('on') }, d.tog !== 'glide'); // the shared handler flips .on after this runs
+    else if (b.id === 'lk-save') {
+      const name = prompt('Name this look', `Look ${cfg.look.saved.length + 1}`)?.trim();
+      if (!name) return;
+      cfg.look.saved = [...cfg.look.saved, { name: name.slice(0, 30), look: cur() }].slice(-8); saveCfg(); toast('Look saved');
+    } else if (b.id === 'lk-noimg') { await delImg('bg'); set({ bg: 'stars' }); }
+    else if (b.id === 'lk-reset') set({ ...BASE });
+    else return;
+    draw();
+  });
+  box.addEventListener('input', e => { if (e.target.id === 'lk-c') set({ accent: e.target.value }, true); }); // live while dragging
+  box.addEventListener('change', async e => {
+    if (e.target.id === 'lk-c') { set({ accent: e.target.value }); return draw(); }
+    if (e.target.id !== 'lk-img' || !e.target.files[0]) return;
+    try { await putImg('bg', await compress(e.target.files[0], 2200)); set({ bg: 'image' }); toast('Background set'); }
+    catch (err) { toast(err.message, { err: true }); }
+    draw();
+  });
+}

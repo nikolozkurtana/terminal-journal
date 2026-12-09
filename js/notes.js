@@ -1,17 +1,19 @@
-// Note editor: title, category, tags, body with [[wiki links]], backlinks. Autosaves.
+// Note editor: title, category, tags, pin, body with [[wiki links]], backlinks. Autosaves.
 import { linksIn } from './core.js';
 import { S, cfg, saveNote, deleteNote } from './db.js';
 import { $, esc, icon, sheet, closeLayer, toast, chips, chipVals, uid, relDay } from './ui.js';
 import { catColor } from './parts.js';
 
 const byTitle = t => S.notes.find(n => n.kind !== 'week' && (n.title || '').trim().toLowerCase() === t);
+const words = s => (String(s || '').match(/\S+/g) || []).length;
 
 export function openNote(id, preset = {}) {
   const existing = id && S.notes.find(n => n.id === id);
   const n = existing ? { ...existing } : { id: uid(), kind: 'note', title: preset.title || '', body: '', cat: preset.cat || cfg.categories[0] || '', tags: [], date: preset.date || '' };
   const { L, body } = sheet(`
     <div class="sheet-h"><button class="btn sm" data-close>${icon('left', 14)} Done</button><span class="saved" id="ns">${existing ? 'Saved' : 'New note'}</span>
-      <button class="btn sm ghost" id="ndel" ${existing ? '' : 'hidden'} aria-label="Delete note">${icon('trash', 15)}</button></div>
+      <div style="display:flex;gap:4px"><button class="btn sm ghost icon" id="npin" aria-pressed="${!!n.pinned}" aria-label="Pin note" data-tip="Pin to the top of the Study room" style="${n.pinned ? 'color:var(--amber)' : ''}">${icon('pin', 15)}</button>
+        <button class="btn sm ghost" id="ndel" ${existing ? '' : 'hidden'} aria-label="Delete note">${icon('trash', 15)}</button></div></div>
     <div class="sheet-b">
       <input class="inp" id="nt" placeholder="Title" value="${esc(n.title)}" style="height:auto;border:0;background:none;padding:6px 0;font-size:26px;font-weight:600;letter-spacing:-.03em;box-shadow:none">
       <div class="f-sec" style="margin-top:8px"><div class="lbl">Group</div>${chips('cat', cfg.categories, [n.cat], catColor(n.cat, cfg.categories), true)}</div>
@@ -33,7 +35,7 @@ export function openNote(id, preset = {}) {
     n.title = $('#nt', body).value.trim(); n.body = $('#nb', body).value; n.cat = chipVals(body, 'cat')[0] || '';
     n.tags = $('#ntags', body).value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 20); n.date = $('#nd', body).value;
     if (!saved && !n.title && !n.body.trim()) return;
-    try { await saveNote({ ...n }); saved = true; $('#ns', body).textContent = 'Saved'; $('#ns', body).classList.add('on'); $('#ndel', body).hidden = false; setTimeout(() => $('#ns', body)?.classList.remove('on'), 900); }
+    try { await saveNote({ ...n }); saved = true; $('#ns', body).textContent = `Saved · ${words(n.body)} words`; $('#ns', body).classList.add('on'); $('#ndel', body).hidden = false; setTimeout(() => $('#ns', body)?.classList.remove('on'), 900); }
     catch (e) { toast('Could not save: ' + e.message, { err: true }); }
     links();
   };
@@ -45,6 +47,11 @@ export function openNote(id, preset = {}) {
   body.addEventListener('click', async e => {
     const o = e.target.closest('[data-open],[data-make]');
     if (o) { await save(); await closeLayer(); return o.dataset.open ? openNote(o.dataset.open) : openNote(null, { title: o.dataset.make.replace(/\b\w/g, c => c.toUpperCase()), cat: n.cat }); }
+    const pin = e.target.closest('#npin');
+    if (pin) {
+      n.pinned = !n.pinned; pin.setAttribute('aria-pressed', n.pinned); pin.style.color = n.pinned ? 'var(--amber)' : '';
+      toast(n.pinned ? 'Pinned to the top of the Study room' : 'Unpinned'); clearTimeout(timer); return save();
+    }
     if (e.target.closest('#ndel')) {
       if (!saved) return closeLayer();
       clearTimeout(timer); saved = false; L.onClose = null;

@@ -1,5 +1,6 @@
-// Profile (replaces settings): account & risk, instruments, your lists, data, install.
+// Profile (replaces settings): rank, account & risk, instruments, your lists, data, install.
 import { S, cfg, saveCfg, exportJSON, exportCSV, importJSON, storageInfo } from './db.js';
+import { progress, RANKS } from './core.js';
 import { $, $$, esc, icon, sheet, toast, num, initials, f$, fN, dateLabel } from './ui.js';
 
 let installEvt = null;
@@ -22,8 +23,10 @@ const LISTS = [
   ['setups', 'Setups', 'var(--green)', 'Offered when you log a trade.'],
   ['model', 'My Model checklist', 'var(--green)', 'Ticked on every trade. Stats show what each confluence is worth.'],
   ['mistakes', 'Mistakes', 'var(--red)', 'Tagging one marks the trade as a broken rule.'],
-  ['emotions', 'Emotions', 'var(--amber)', 'How you felt during a trade.'],
-  ['routine', 'Pre-session routine', 'var(--blue)', 'A checklist on every journal day.'],
+  ['emotions', 'Feelings that help', 'var(--green)', 'Offered on every trade under “Felt good”.'],
+  ['hurt', 'Feelings that hurt', 'var(--amber)', 'Under “Felt off”. Analytics shows what each one costs you.'],
+  ['routine', 'Pre-session routine', 'var(--blue)', 'The checklist in Start session and on every journal day.'],
+  ['intents', 'Intentions', 'var(--blue)', 'Quick picks for the day’s intention in Start session.'],
   ['categories', 'Note groups', 'var(--violet)', 'Each group is a cluster on your notes map.'],
 ];
 
@@ -39,12 +42,20 @@ export function openProfile() {
   const { L, body } = sheet('');
   let timer;
   const draw = () => {
-    const first = S.trades.at(-1)?.date;
+    const first = S.trades.at(-1)?.date, p = progress({ trades: S.trades, days: S.days, notes: S.notes, study: cfg.study.min });
     body.innerHTML = `<div class="sheet-h"><button class="btn sm" data-close>${icon('left', 14)} Done</button><b>Profile</b><span class="saved" id="psv">Changes save automatically</span></div>
     <div class="sheet-b">
       <div class="pf-top"><span class="av lg" id="pav">${esc(initials(cfg.name))}</span><div style="flex:1;min-width:0">
         <input class="inp pf-name" id="pn" value="${esc(cfg.name)}" placeholder="Your name" maxlength="60" aria-label="Your name" autocomplete="given-name">
         <small class="t3">${S.trades.length} trades · ${Object.keys(S.days).length} journal days · ${S.notes.length} notes${first ? ' · since ' + dateLabel(first, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</small></div></div>
+
+      <div class="f-sec"><div class="rank"><span class="rank-ic">${icon('trophy', 24)}</span><div style="flex:1;min-width:0">
+          <div class="lbl">Rank ${p.ri + 1} of ${RANKS.length}</div><b style="display:block;font-size:21px;letter-spacing:-.02em;margin-top:2px">${p.rank}</b>
+          <div style="height:6px;border-radius:4px;background:var(--b1);overflow:hidden;margin:9px 0 5px"><i style="display:block;height:100%;width:${Math.round(p.pct * 100)}%;background:var(--ac);box-shadow:0 0 12px var(--ac)"></i></div>
+          <small class="t3">${p.xp.toLocaleString('en-US')} XP${p.next ? ` · ${p.toNext.toLocaleString('en-US')} to ${p.next}` : ' · the top rank'}</small></div></div>
+        <div class="lbl" style="margin:18px 0 10px">Achievements · ${p.ach.filter(a => a.on).length}/${p.ach.length}</div>
+        <div class="ach">${p.ach.map(a => `<div class="${a.on ? 'on' : ''}">${icon(a.on ? 'trophy' : 'star', 16)}<b>${esc(a.name)}</b><small>${esc(a.desc)}</small></div>`).join('')}</div>
+        <p class="hint">You earn XP by logging trades, planning and reviewing your days, writing notes and studying.</p></div>
 
       <div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--orange)"></span>Account &amp; risk</div>
         <div class="row2">${NUMS.map(([k, l, ph]) => `<label class="fld"><span>${l}</span><input class="inp num" data-n="${k}" inputmode="decimal" value="${cfg[k] ?? ''}" placeholder="${ph}"></label>`).join('')}</div>
@@ -73,8 +84,8 @@ export function openProfile() {
           <button class="tcell" id="pin" ${standalone() ? 'disabled' : ''}><span class="li-ic">${icon(standalone() ? 'check' : 'download', 16)}</span><div><b>${standalone() ? 'Installed' : 'Install app'}</b>
             <small>${standalone() ? 'Running as an app' : installEvt ? 'Adds it to your home screen' : 'Browser menu → Install app'}</small></div></button>
           <button class="tcell" id="psh"><span class="li-ic">${icon('link', 16)}</span><div><b>Share the app</b><small>Your friend gets their own empty journal</small></div></button></div>
-        <div class="kbds"><span><kbd>Ctrl K</kbd> Search</span><span><kbd>N</kbd> New trade</span><span><kbd>1</kbd>–<kbd>5</kbd> Pages</span><span><kbd>Esc</kbd> Close</span><span><kbd>H</kbd> Map home</span></div></div>
-      <p class="hint" style="text-align:center;margin-top:30px">Terminal journal · v2 · works offline</p>
+        <div class="kbds"><span><kbd>Ctrl K</kbd> Search</span><span><kbd>N</kbd> Log trade</span><span><kbd>U</kbd> Switch R / $ / %</span><span><kbd>P</kbd> Privacy</span><span><kbd>1</kbd>–<kbd>9</kbd> Pages</span><span><kbd>Esc</kbd> Close</span><span><kbd>H</kbd> Map home</span></div></div>
+      <p class="hint" style="text-align:center;margin-top:30px">Terminal journal · v3 · works offline</p>
     </div>`;
     storageInfo().then(s => { const el = $('#pss', body); if (el) el.textContent = `${s.used != null ? (s.used / 1e6).toFixed(1) + ' MB used' : 'On this device'}${s.persisted ? ' · protected' : ' · tap to protect'}`; });
   };

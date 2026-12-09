@@ -1,11 +1,25 @@
-// Trade detail, trade form (with live risk math + limits), chart viewer and chart drawing.
+// Trade detail, the full-page trade form (live risk maths, limits, execution, psychology), chart viewer and chart drawing.
 import { rOf, usdOf, riskOf, plannedRR, stopPts, dirOf, sizeFor, outcome, sessionAt, minutesBetween, stats, SESSIONS } from './core.js';
 import { S, cfg, saveCfg, saveTrade, deleteTrade, getImg, instruments } from './db.js';
-import { $, $$, esc, fR, f$, fN, pct, tone, icon, sheet, pushLayer, closeLayer, closeAll, toast, seg, segVal, chips, chipVals, num, uid, today, nowHM, relDay, dateLabel, compress, go } from './ui.js';
+import { $, $$, esc, fR, f$, fN, fu, uv, pct, tone, icon, sheet, pushLayer, topLayer, closeLayer, closeAll, toast, seg, segVal, chips, chipVals, rate, tog, num, uid, today, nowHM, relDay, dateLabel, compress, go } from './ui.js';
+import { shareTrade } from './share.js';
 
-const TFS = ['', 'HTF', 'Daily', '4H', '1H', '15m', '5m', '1m', 'Entry', 'Result'];
+const TFS = ['', 'HTF', 'Weekly', 'Daily', '4H', '1H', '15m', '5m', '1m', 'Entry', 'Result'];
 const loadImgs = async t => (await Promise.all((t.imgIds || []).map(getImg))).filter(Boolean).map(im => ({ ...im }));
 const segT = (...a) => seg(...a).replace('data-seg=', 'data-toggle data-seg=');
+const SECTIONS = [
+  ['when', 'When and what', 'Date, times, instrument and session.', 'var(--cyan)'],
+  ['prices', 'Prices', 'Entry, stop, target and exit. R and P&amp;L work themselves out.', 'var(--blue)'],
+  ['setup', 'Setup and model', 'What you saw, and how many boxes it ticked.', 'var(--green)'],
+  ['exec', 'Execution', 'Did you do what you said you would?', 'var(--orange)'],
+  ['psych', 'Psychology', 'How you felt and what slipped. Honest answers pay off here.', 'var(--amber)'],
+  ['charts', 'Charts', 'Drop, paste or pick. Click one to draw on it.', 'var(--violet)'],
+  ['notes', 'Notes', 'Why you took it, and the review after.', 'var(--pink)'],
+  ['account', 'Account', 'Live or backtest, and which account it counts for.', 'var(--t2)'],
+];
+const FAST = ['when', 'prices', 'setup'];
+const EXEC = [['stop', 'Honoured my stop'], ['plan', 'Exited as planned'], ['revenge', 'Revenge trade'], ['limit', 'Over my trade limit']];
+const ynv = v => (v === true ? 'yes' : v === false ? 'no' : '');
 
 // =================== detail ===================
 export async function openTrade(id) {
@@ -13,33 +27,42 @@ export async function openTrade(id) {
   await showDetail(L, body, id);
 }
 async function showDetail(L, body, id) {
-  L.guard = null;
   const t = S.trades.find(x => x.id === id);
   if (!t) { closeLayer(); return; }
-  const imgs = await loadImgs(t), r = rOf(t), u = usdOf(t), o = outcome(r), d = dirOf(t), risk = riskOf(t), rr = plannedRR(t), held = minutesBetween(t.time, t.timeOut);
-  const model = [...new Set([...cfg.model, ...(t.model || [])])];
+  // An unreadable chart mustn't keep the trade from opening.
+  const imgs = await loadImgs(t).catch(() => []), r = rOf(t), u = usdOf(t), v = uv(t), o = outcome(r), d = dirOf(t), risk = riskOf(t), rr = plannedRR(t), held = minutesBetween(t.time, t.timeOut);
+  const model = [...new Set([...cfg.model, ...(t.model || [])])], acct = cfg.props.find(p => p.id === t.acct);
+  const ex = EXEC.filter(([k]) => t.exec?.[k] === true || t.exec?.[k] === false);
+  const good = (t.emotions || []).filter(e => !cfg.hurt.includes(e)), bad = (t.emotions || []).filter(e => cfg.hurt.includes(e));
+  const rated = [['Confidence', t.conf], ['Focus', t.focus], ['Setup quality', t.setupRating]].filter(x => x[1]);
   body.innerHTML = `
     <div class="sheet-h"><button class="btn sm" data-close>${icon('left', 14)} Close</button><b>${esc(t.setup || 'Trade')}</b><button class="btn sm" id="ed">${icon('edit', 14)} Edit</button></div>
     <div class="sheet-b">
       <div class="td-hero"><div><div class="lbl">${esc(relDay(t.date))}${t.time ? ' · ' + esc(t.time) : ''}${t.timeOut ? '–' + esc(t.timeOut) : ''}</div>
-        <div class="big mono ${tone(r)}" style="margin-top:10px">${r == null ? 'Open' : fR(r)}</div><div class="mono t2" style="margin-top:6px">${f$(u)}</div></div>
+        <div class="big mono ${tone(v ?? r)}" style="margin-top:10px">${v != null ? fu(v) : r == null ? 'Open' : fR(r)}</div><div class="mono t2" style="margin-top:6px">${cfg.unit === 'R' ? f$(u) : fR(r)}</div></div>
         <span class="pill c" style="--c:${o === 'win' ? 'var(--green)' : o === 'loss' ? 'var(--red)' : 'var(--t2)'}">${{ win: 'Win', loss: 'Loss', be: 'Breakeven', open: 'Open' }[o]}</span></div>
-      <div class="td-meta">${[t.instrument, d ? (d > 0 ? 'Long' : 'Short') : '', t.session, t.grade && 'Grade ' + t.grade, t.bias && 'HTF ' + t.bias].filter(Boolean).map(x => `<span class="pill">${esc(x)}</span>`).join('')}
+      <div class="td-meta">${[t.instrument, d ? (d > 0 ? 'Long' : 'Short') : '', t.session, t.grade && 'Grade ' + t.grade, t.bias && 'Bias ' + t.bias, t.htf && t.ltf ? `${t.htf} → ${t.ltf}` : t.htf || t.ltf, acct?.name].filter(Boolean).map(x => `<span class="pill">${esc(x)}</span>`).join('')}
+        ${t.test === 'back' ? '<span class="pill c" style="--c:var(--amber)">Backtest</span>' : ''}
         ${t.rules === false ? '<span class="pill c" style="--c:var(--red)">Rule broken</span>' : '<span class="pill c" style="--c:var(--green)">Rules followed</span>'}</div>
       ${imgs.length ? `<div class="gal"><button class="gal-main" id="gm" aria-label="Open chart full screen"><img src="${imgs[0].data}" alt="Chart">${imgs[0].tf ? `<span class="pill gal-tf">${esc(imgs[0].tf)}</span>` : ''}</button>
         ${imgs.length > 1 ? `<div class="gal-th">${imgs.map((im, i) => `<button class="${i ? '' : 'on'}" data-g="${i}" aria-label="Chart ${i + 1}"><img src="${im.data}" alt=""></button>`).join('')}</div>` : ''}</div>` : ''}
       <div class="kv" style="margin-top:14px">
         ${[['Entry', fN(t.entry)], ['Stop', fN(t.stop)], ['Target', fN(t.target)], ['Exit', fN(t.exit)], ['Size', t.contracts ? `${t.contracts} ct` : '—'], ['Stop pts', fN(stopPts(t))],
           ['Risk', f$(risk, false)], ['Risk %', cfg.account && risk ? pct(risk / cfg.account, 2) : '—'], ['Planned', rr == null ? '—' : '1:' + fN(rr, 1)], ['Fees', t.fees ? f$(t.fees, false) : '—'],
-          ['Held', held == null ? '—' : held + ' min'], ['P&L', f$(u)]].map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('')}</div>
+          ['Held', held == null ? '—' : held + ' min'], ['P&L', f$(u)], ...rated.map(([k, x]) => [k, x + '/10'])].map(([k, x]) => `<div><small>${k}</small><b>${x}</b></div>`).join('')}</div>
+      ${ex.length ? `<div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--orange)"></span>Execution</div><div class="mlist">${ex.map(([k, l]) => {
+        const good = k === 'stop' || k === 'plan' ? t.exec[k] : !t.exec[k];
+        return `<div class="${good ? 'on' : ''}"><span class="ck" style="${good ? '' : 'border-color:var(--red);color:var(--red)'}">${icon(good ? 'check' : 'x', 11, 3)}</span>${l}: ${t.exec[k] ? 'yes' : 'no'}</div>`;
+      }).join('')}</div></div>` : ''}
       <div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--green)"></span>Model · ${(t.model || []).length}/${model.length}</div>
         <div class="mlist">${model.map(m => `<div class="${(t.model || []).includes(m) ? 'on' : ''}"><span class="ck">${(t.model || []).includes(m) ? icon('check', 11, 3) : ''}</span>${esc(m)}</div>`).join('')}</div></div>
       ${t.mistakes?.length || t.emotions?.length ? `<div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--amber)"></span>Psychology</div><div class="chips">
-        ${(t.mistakes || []).map(m => `<span class="pill c" style="--c:var(--red)">${esc(m)}</span>`).join('')}${(t.emotions || []).map(m => `<span class="pill c" style="--c:var(--amber)">${esc(m)}</span>`).join('')}</div></div>` : ''}
-      ${t.notes ? `<div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--violet)"></span>Notes</div><p class="prose">${esc(t.notes)}</p></div>` : ''}
+        ${(t.mistakes || []).map(m => `<span class="pill c" style="--c:var(--red)">${esc(m)}</span>`).join('')}${bad.map(m => `<span class="pill c" style="--c:var(--amber)">${esc(m)}</span>`).join('')}${good.map(m => `<span class="pill c" style="--c:var(--green)">${esc(m)}</span>`).join('')}</div></div>` : ''}
+      ${t.why ? `<div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--cyan)"></span>Why I took it</div><p class="prose">${esc(t.why)}</p></div>` : ''}
+      ${t.notes ? `<div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--violet)"></span>Review</div><p class="prose">${esc(t.notes)}</p></div>` : ''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:26px">
         <button class="btn" id="day">${icon('journal', 15)} Open day</button><button class="btn" id="dup">${icon('copy', 15)} Duplicate</button>
-        <button class="btn danger" id="del">${icon('trash', 15)} Delete</button></div>
+        <button class="btn" id="sh">${icon('share', 15)} Share</button><button class="btn danger" id="del">${icon('trash', 15)} Delete</button></div>
     </div>`;
   body.scrollTop = 0;
   let gi = 0;
@@ -47,11 +70,12 @@ async function showDetail(L, body, id) {
   if (gm) gm.onclick = () => viewer(imgs, gi);
   $$('[data-g]', body).forEach(b => (b.onclick = () => {
     gi = +b.dataset.g; $('img', gm).src = imgs[gi].data;
-    const tf = $('.gal-tf', gm); if (tf) tf.remove();
+    $('.gal-tf', gm)?.remove();
     if (imgs[gi].tf) gm.insertAdjacentHTML('beforeend', `<span class="pill gal-tf">${esc(imgs[gi].tf)}</span>`);
     $$('[data-g]', body).forEach(x => x.classList.toggle('on', x === b));
   }));
-  $('#ed', body).onclick = () => mountForm(L, body, { ...t }, imgs, saved => showDetail(L, body, saved ? saved.id : id));
+  $('#ed', body).onclick = async () => { await closeLayer(); tradeForm(id, { reopen: true }); };
+  $('#sh', body).onclick = () => shareTrade(id);
   $('#dup', body).onclick = async () => { await closeLayer(); tradeForm(null, { dup: t }); };
   $('#day', body).onclick = async () => { await closeAll(); go('journal/' + t.date); };
   $('#del', body).onclick = async () => {
@@ -61,80 +85,119 @@ async function showDetail(L, body, id) {
   };
 }
 
-// =================== form ===================
-export async function tradeForm(id, { date, dup } = {}) {
+// =================== form (full page) ===================
+export async function tradeForm(id, { date, dup, reopen } = {}) {
   let t, imgs = [];
-  if (id) { t = { ...S.trades.find(x => x.id === id) }; imgs = await loadImgs(t); }
-  else if (dup) {
-    t = { ...dup, id: uid(), date: today(), time: nowHM(), timeOut: '', exit: null, pnl: null, imgIds: [], mistakes: [], emotions: [], notes: '', rules: true, created: undefined, updated: undefined };
+  if (id) {
+    const x = S.trades.find(y => y.id === id);
+    if (!x) return toast('That trade no longer exists', { err: true });
+    t = structuredClone(x); imgs = await loadImgs(t);
+  } else if (dup) {
+    t = { ...structuredClone(dup), id: uid(), date: today(), time: nowHM(), timeOut: '', exit: null, pnl: null, imgIds: [], mistakes: [], emotions: [], notes: '', why: '',
+      rules: true, exec: {}, conf: null, focus: null, created: undefined, updated: undefined };
     t.session = sessionAt(t.date, t.time);
   } else {
-    const d = date || today(), tm = d === today() ? nowHM() : '';
-    const inst = S.trades[0]?.instrument && cfg.pv[S.trades[0].instrument] != null ? S.trades[0].instrument : instruments()[0] || '';
-    t = { id: uid(), date: d, time: tm, timeOut: '', instrument: inst, session: sessionAt(d, tm), setup: '', bias: S.days[d]?.bias || '', grade: '', model: [], mistakes: [], emotions: [], rules: true, imgIds: [] };
+    const d = date || today(), tm = d === today() ? nowHM() : '', last = S.trades[0];
+    const taken = S.trades.filter(x => x.date === d && x.test !== 'back').length;
+    const inst = last?.instrument && cfg.pv[last.instrument] != null ? last.instrument : instruments()[0] || '';
+    t = { id: uid(), date: d, time: tm, timeOut: '', instrument: inst, session: sessionAt(d, tm), setup: '', bias: S.days[d]?.bias || '', grade: '',
+      model: [], mistakes: [], emotions: [], rules: true, imgIds: [], test: 'live',
+      acct: cfg.props.some(p => p.id === last?.acct && p.status === 'active') ? last.acct : '',
+      exec: { limit: cfg.maxTrades && taken >= cfg.maxTrades ? true : null } };
   }
-  const { L, body } = sheet('');
+  const { L, body } = sheet('', { cls: 'full' });
   mountForm(L, body, t, imgs, async saved => {
     L.guard = null; await closeLayer();
-    if (saved) toast(id ? 'Trade updated' : 'Trade saved', { action: 'View', onAction: () => openTrade(saved.id) });
+    if (!saved) return;
+    if (reopen) openTrade(saved.id);
+    else toast(id ? 'Trade updated' : 'Trade saved', { action: 'View', onAction: () => openTrade(saved.id) });
   });
 }
 
 function mountForm(L, body, t, imgs, done) {
   const removed = [], insts = [...new Set([...instruments(), t.instrument].filter(Boolean))];
   const setups = [...new Set([...cfg.setups, ...S.trades.map(x => x.setup)].filter(Boolean))];
-  const model = [...new Set([...cfg.model, ...(t.model || [])])], mist = [...new Set([...cfg.mistakes, ...(t.mistakes || [])])], emos = [...new Set([...cfg.emotions, ...(t.emotions || [])])];
+  const model = [...new Set([...cfg.model, ...(t.model || [])])], mist = [...new Set([...cfg.mistakes, ...(t.mistakes || [])])], hurt = cfg.hurt;
+  const good = [...new Set([...cfg.emotions, ...(t.emotions || [])])].filter(e => !hurt.includes(e));
   let dirty = false, sesTouched = !!t.session && !!t.updated, rulesTouched = !!t.updated;
-  const n = v => (v ?? '');
-  body.innerHTML = `
-    <form id="tf" autocomplete="off" novalidate>
-    <div class="sheet-h"><button type="button" class="btn sm" id="cx">Cancel</button><b>${t.updated ? 'Edit trade' : 'New trade'}</b><button class="btn sm pri" type="submit">Save</button></div>
-    <div class="sheet-b">
-      <div id="fw"></div>
-      <div class="f-sec" style="margin-top:6px"><div class="lbl"><span class="dotc" style="--c:var(--cyan)"></span>When &amp; what</div>
-        <div class="row3"><label class="fld"><span>Date</span><input class="inp" type="date" name="date" value="${esc(t.date)}" required></label>
+  const n = v => v ?? '';
+  const hidden = () => new Set(cfg.fast ? SECTIONS.map(s => s[0]).filter(k => !FAST.includes(k)) : cfg.formHide);
+  const sec = (k, inner) => {
+    const [, h, p, c] = SECTIONS.find(s => s[0] === k);
+    return `<section class="fp-sec ${hidden().has(k) ? 'off' : ''}" data-s="${k}"><header><h4><span class="dotc" style="--c:${c}"></span>${h}</h4><p>${p}</p></header><div style="min-width:0">${inner}</div></section>`;
+  };
+  body.innerHTML = `<form id="tf" autocomplete="off" novalidate>
+    <div class="sheet-h"><button type="button" class="btn sm" id="cx">${icon('x', 14)} Cancel</button><b>${t.updated ? 'Edit trade' : 'Log a trade'}</b>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button type="button" class="btn sm ghost" id="ffast" aria-label="Switch between fast log and the full form" data-tip="Fast log shows only when, prices and setup">${icon('bolt', 14)}<span class="only-d" id="ffl">${cfg.fast ? 'Full form' : 'Fast log'}</span></button>
+        <button type="button" class="btn sm ghost icon" id="fcz" aria-label="Choose form sections" data-tip="Choose sections">${icon('sliders', 15)}</button>
+        <button class="btn sm ac" type="submit">Save</button></div></div>
+    <div class="fp"><div class="fp-grid"><div style="min-width:0"><div id="fw"></div>
+      ${sec('when', `<div class="row3"><label class="fld"><span>Date</span><input class="inp" type="date" name="date" value="${esc(t.date)}" required></label>
           <label class="fld"><span>Entry time</span><input class="inp" type="time" name="time" value="${esc(t.time || '')}"></label>
           <label class="fld"><span>Exit time</span><input class="inp" type="time" name="timeOut" value="${esc(t.timeOut || '')}"></label></div>
         <div class="fld"><span>Instrument</span>${chips('inst', insts, [t.instrument], 'var(--cyan)', true)}</div>
-        <div class="fld"><span>Session · auto from entry time</span>${segT('session', SESSIONS, t.session, 'sm')}</div></div>
-      <div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--blue)"></span>Prices</div>
-        <div class="row4">${['entry', 'stop', 'target', 'exit'].map(k => `<label class="fld"><span>${k[0].toUpperCase() + k.slice(1)}</span><input class="inp num" name="${k}" inputmode="decimal" value="${n(t[k])}" placeholder="0.00"></label>`).join('')}</div>
-        <div class="row4">
-          <label class="fld"><span>Contracts</span><input class="inp num" name="contracts" inputmode="decimal" value="${n(t.contracts)}" placeholder="1"></label>
+        <div class="fld"><span>Session · picked from the entry time</span>${segT('session', SESSIONS, t.session, 'sm')}</div>`)}
+      ${sec('prices', `<div class="row4">${['entry', 'stop', 'target', 'exit'].map(k => `<label class="fld"><span>${k[0].toUpperCase() + k.slice(1)}</span><input class="inp num" name="${k}" inputmode="decimal" value="${n(t[k])}" placeholder="0.00"></label>`).join('')}</div>
+        <div class="row4"><label class="fld"><span>Contracts</span><input class="inp num" name="contracts" inputmode="decimal" value="${n(t.contracts)}" placeholder="1"></label>
           <label class="fld"><span>Fees $</span><input class="inp num" name="fees" inputmode="decimal" value="${n(t.fees)}" placeholder="0"></label>
           <label class="fld"><span>Risk $ <span class="t3">no contracts</span></span><input class="inp num" name="risk" inputmode="decimal" value="${n(t.risk)}" placeholder="${cfg.riskUsd ?? '—'}"></label>
           <label class="fld"><span>Actual P&amp;L $ <span class="t3">optional</span></span><input class="inp num" name="pnl" inputmode="decimal" value="${n(t.pnl)}" placeholder="partials"></label></div>
-        <div class="calc" id="calc"></div><div id="cw"></div></div>
-      <div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--green)"></span>Model</div>
-        <label class="fld"><span>Setup</span><input class="inp" name="setup" value="${esc(t.setup || '')}" placeholder="Sweep → MSS → FVG" list="dl-setups"></label>
+        <div class="calc" id="calc"></div><div id="cw"></div>`)}
+      ${sec('setup', `<label class="fld"><span>Setup</span><input class="inp" name="setup" value="${esc(t.setup || '')}" placeholder="Sweep → MSS → FVG" list="dl-setups"></label>
         <datalist id="dl-setups">${setups.map(s => `<option value="${esc(s)}"></option>`).join('')}</datalist>
         <div class="fld">${chips('setupq', cfg.setups, [t.setup], 'var(--green)', true)}</div>
-        <div class="row2"><div class="fld"><span>HTF bias</span>${segT('bias', ['Bullish', 'Bearish', 'Neutral'], t.bias, 'sm')}</div>
-          <div class="fld"><span>Grade</span>${segT('grade', ['A+', 'A', 'B', 'C'], t.grade, 'sm')}</div></div>
-        <div class="fld"><span>Confluences · <b id="mc">${(t.model || []).length}/${model.length}</b></span>${chips('model', model, t.model || [], 'var(--green)')}</div></div>
-      <div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--amber)"></span>Psychology</div>
-        <div class="fld"><span>How I felt</span>${chips('emotions', emos, t.emotions || [], 'var(--amber)')}</div>
+        <div class="row2"><div class="fld"><span>Bias</span>${segT('bias', ['Bullish', 'Bearish', 'Neutral'], t.bias, 'sm')}</div><div class="fld"><span>Grade</span>${segT('grade', ['A+', 'A', 'B', 'C'], t.grade, 'sm')}</div></div>
+        <div class="row2"><div class="fld"><span>Bias timeframe</span>${segT('htf', ['W', 'D', '4H', '1H'], t.htf, 'sm')}</div><div class="fld"><span>Entry timeframe</span>${segT('ltf', ['15m', '5m', '3m', '1m'], t.ltf, 'sm')}</div></div>
+        <div class="fld"><span>Confluences · <b id="mc">${(t.model || []).length}/${model.length}</b></span>${chips('model', model, t.model || [], 'var(--green)')}</div>`)}
+      ${sec('exec', EXEC.map(([k, l]) => `<div class="yn"><span>${l}</span>${segT('x-' + k, [['yes', 'Yes'], ['no', 'No']], ynv(t.exec?.[k]), 'sm')}</div>`).join(''))}
+      ${sec('psych', `${[['conf', 'Confidence'], ['focus', 'Focus'], ['setupRating', 'Setup quality']].map(([k, l]) => `<div class="rt"><span>${l}</span>${rate(k, t[k])}<b id="rv-${k}">${t[k] || '–'}</b></div>`).join('')}
+        <div class="fld" style="margin-top:14px"><span>Felt good</span>${chips('emotions', good, t.emotions || [], 'var(--green)')}</div>
+        <div class="fld"><span>Felt off</span>${chips('hurt', hurt, t.emotions || [], 'var(--amber)')}</div>
         <div class="fld"><span>Mistakes</span>${chips('mistakes', mist, t.mistakes || [], 'var(--red)')}</div>
-        <div class="tog-r" style="border:1px solid var(--b2);border-radius:12px;padding:10px 14px"><span><b style="font-weight:550">Followed my rules</b><br><small class="t3">Turns off automatically when you tag a mistake</small></span>${`<button type="button" class="tog ${t.rules !== false ? 'on' : ''}" data-tog="rules" role="switch" aria-checked="${t.rules !== false}" aria-label="Followed my rules"></button>`}</div></div>
-      <div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--violet)"></span>Charts · tap to draw, paste with Ctrl+V</div><div class="thumbs" id="th"></div></div>
-      <div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--pink)"></span>Notes</div>
-        <textarea class="inp" name="notes" placeholder="Why I took it, what I saw, what I’d do differently">${esc(t.notes || '')}</textarea></div>
-    </div></form>`;
+        <div class="tog-r" style="border:1px solid var(--b2);border-radius:12px;padding:10px 14px"><span><b style="font-weight:550">Followed my rules</b><br><small class="t3">Turns off by itself when you tag a mistake</small></span>
+          <button type="button" class="tog ${t.rules !== false ? 'on' : ''}" data-tog="rules" role="switch" aria-checked="${t.rules !== false}" aria-label="Followed my rules"></button></div>`)}
+      ${sec('charts', `<div class="thumbs" id="th"></div><label class="drop" id="drop" style="margin-top:12px">${icon('image', 22)}<b>Drop charts here</b>or click to pick · Ctrl+V pastes a screenshot<input type="file" accept="image/*" multiple hidden id="fi"></label>`)}
+      ${sec('notes', `<label class="fld"><span>Why I took it</span><textarea class="inp" name="why" placeholder="Swept the Asia low into the H1 FVG, MSS on the 5m, entered on the retrace…">${esc(t.why || '')}</textarea></label>
+        <label class="fld"><span>Review</span><textarea class="inp" name="notes" placeholder="What happened, and what I would do differently">${esc(t.notes || '')}</textarea></label>`)}
+      ${sec('account', `<div class="fld"><span>Type</span>${seg('test', [['live', 'Live'], ['back', 'Backtest']], t.test === 'back' ? 'back' : 'live', 'sm')}</div>
+        <label class="fld"><span>Account</span><select class="inp" name="acct"><option value="">Personal</option>${cfg.props.filter(p => p.status === 'active' || p.id === t.acct).map(p => `<option value="${esc(p.id)}" ${p.id === t.acct ? 'selected' : ''}>${esc(p.name || p.firm || 'Account')}</option>`).join('')}</select></label>
+        ${cfg.props.length ? '' : '<p class="hint">Add prop accounts on the Prop desk to track evaluations and payouts here.</p>'}`)}
+    </div><aside class="fp-side"><div class="td" id="tdc"></div></aside></div></div>
+    <div class="fp-save"><button type="button" class="btn" id="cx2">Cancel</button><button class="btn ac" type="submit">Save trade</button></div></form>`;
   const f = $('#tf', body);
   body.scrollTop = 0;
   L.guard = () => !dirty || confirm('Discard your changes to this trade?');
 
+  const yn = k => { const v = segVal(f, 'x-' + k); return v === 'yes' ? true : v === 'no' ? false : null; };
   const read = () => {
     const fd = new FormData(f), o = { ...t };
-    for (const k of ['date', 'time', 'timeOut', 'setup', 'notes']) o[k] = String(fd.get(k) || '').trim();
+    for (const k of ['date', 'time', 'timeOut', 'setup', 'notes', 'why']) o[k] = String(fd.get(k) || '').trim();
     for (const k of ['entry', 'stop', 'target', 'exit', 'contracts', 'fees', 'risk', 'pnl']) o[k] = num(fd.get(k));
     o.instrument = chipVals(f, 'inst')[0] || t.instrument || '';
     o.pv = cfg.pv[o.instrument] ?? null;
-    o.session = segVal(f, 'session'); o.bias = segVal(f, 'bias'); o.grade = segVal(f, 'grade');
-    o.model = chipVals(f, 'model'); o.mistakes = chipVals(f, 'mistakes'); o.emotions = chipVals(f, 'emotions');
+    for (const k of ['session', 'bias', 'grade', 'htf', 'ltf']) o[k] = segVal(f, k);
+    for (const k of ['conf', 'focus', 'setupRating']) o[k] = +segVal(f, k) || null;
+    o.model = chipVals(f, 'model'); o.mistakes = chipVals(f, 'mistakes');
+    o.emotions = [...new Set([...chipVals(f, 'emotions'), ...chipVals(f, 'hurt')])];
+    o.exec = Object.fromEntries(EXEC.map(([k]) => [k, yn(k)]));
     o.rules = $('[data-tog="rules"]', f).classList.contains('on');
+    o.test = segVal(f, 'test') === 'back' ? 'back' : 'live';
+    o.acct = String(fd.get('acct') || '');
     if (o.risk == null && !(o.contracts > 0 && o.pv) && cfg.riskUsd) o.risk = cfg.riskUsd;
     return o;
+  };
+  // The sticky summary card beside the form.
+  const side = o => {
+    const d = dirOf(o), r = rOf(o), v = uv(o), u = usdOf(o);
+    const rows = [['Setup', esc(o.setup || '—')], ['Grade', esc(o.grade || '—')], ['Model', `${o.model.length}/${model.length}`],
+      ['Rules', o.rules ? '<span class="up">kept</span>' : '<span class="dn">broken</span>'], ['Charts', imgs.length || '—'],
+      ['Type', o.test === 'back' ? '<span style="color:var(--amber)">Backtest</span>' : 'Live']];
+    return `<div class="td-box"><small>${esc(o.date ? dateLabel(o.date) : '—')}${o.time ? ' · ' + esc(o.time) : ''}${o.session ? ' · ' + esc(o.session) : ''}</small>
+        <div class="td-sym"><b>${esc(o.instrument || '—')}</b>${d ? `<span class="pill c" style="--c:${d > 0 ? 'var(--green)' : 'var(--red)'}">${d > 0 ? 'Long' : 'Short'}</span>` : ''}</div></div>
+      <div class="td-box"><small>Result</small><div class="td-res"><b class="${tone(v ?? r)}">${v != null ? fu(v) : r != null ? fR(r) : '—'}</b><span class="mono t3" style="font-size:12px">${cfg.unit === 'R' ? (u == null ? '' : f$(u)) : r == null ? '' : fR(r)}</span></div></div>
+      <div class="td-box">${rows.map(([k, x]) => `<div class="kvl" style="padding:4px 0"><span>${k}</span><b>${x}</b></div>`).join('')}</div>
+      <button class="btn ac wide" type="submit">${icon('check', 15, 2.2)} Save trade</button><p class="hint" style="text-align:center;margin:0">Ctrl + Enter saves</p>`;
   };
   const calc = () => {
     const o = read(), sp = stopPts(o), risk = riskOf(o), r = rOf(o), u = usdOf(o), rr = plannedRR(o), d = dirOf(o);
@@ -153,37 +216,50 @@ function mountForm(L, body, t, imgs, done) {
     if (o.exit != null && o.entry != null && o.stop == null) w.push(['amber', 'Add your stop to calculate R.']);
     if (o.contracts > 0 && o.pv == null) w.push(['amber', `No $ per point set for ${esc(o.instrument)}. Add it in your profile or use Risk $.`]);
     $('#cw', f).innerHTML = w.map(([c, m]) => `<div class="warn ${c}">${icon('alert', 16)}<span>${m}</span></div>`).join('');
-    // Day limits, excluding this trade.
-    const others = S.trades.filter(x => x.date === o.date && x.id !== o.id), ds = stats(others);
-    const fw = [];
-    if (cfg.dailyLossR && ds.totR <= -cfg.dailyLossR) fw.push(['', `Daily loss limit already hit on this day (${fR(ds.totR)}). Logging a trade you already took is fine, but don’t take a new one.`]);
-    if (cfg.maxTrades && others.length >= cfg.maxTrades) fw.push(['amber', `${others.length} trades already logged this day. Your max is ${cfg.maxTrades}.`]);
+    // Day limits, not counting this trade. Backtests never count.
+    const others = S.trades.filter(x => x.date === o.date && x.id !== o.id && x.test !== 'back'), ds = stats(others), fw = [];
+    if (o.test !== 'back' && cfg.dailyLossR && ds.totR <= -cfg.dailyLossR) fw.push(['', `Daily loss limit already hit on this day (${fR(ds.totR)}). Logging a trade you already took is fine, but don’t take a new one.`]);
+    if (o.test !== 'back' && cfg.maxTrades && others.length >= cfg.maxTrades) fw.push(['amber', `${others.length} trades already logged this day. Your max is ${cfg.maxTrades}.`]);
     $('#fw', f).innerHTML = fw.map(([c, m]) => `<div class="warn ${c}" style="margin:0 0 6px">${icon('alert', 16)}<span>${m}</span></div>`).join('');
     $('#mc', f).textContent = `${o.model.length}/${model.length}`;
+    $('#tdc', f).innerHTML = side(o);
   };
   const thumbs = () => {
     $('#th', f).innerHTML = imgs.map((im, i) => `<div class="th"><button type="button" class="th-img" data-draw="${i}" aria-label="Draw on chart ${i + 1}"><img src="${im.data}" alt=""></button>
       <button type="button" class="th-x" data-rm="${i}" aria-label="Remove chart ${i + 1}">${icon('x', 13, 2)}</button>
-      <select data-tf="${i}" aria-label="Timeframe">${TFS.map(x => `<option value="${x}" ${x === (im.tf || '') ? 'selected' : ''}>${x || 'Timeframe'}</option>`).join('')}</select></div>`).join('')
-      + `<label class="th-add">${icon('image', 18)}<span style="display:block;margin-top:4px">Add chart</span><input type="file" accept="image/*" multiple hidden id="fi"></label>`;
-    $('#fi', f).onchange = e => addFiles([...e.target.files]);
+      <select data-tf="${i}" aria-label="Timeframe">${TFS.map(x => `<option value="${x}" ${x === (im.tf || '') ? 'selected' : ''}>${x || 'Timeframe'}</option>`).join('')}</select></div>`).join('');
   };
   const addFiles = async files => {
-    for (const file of files) { try { imgs.push({ id: uid(), data: await compress(file), tf: imgs.length ? '' : 'Entry', dirty: true }); } catch (err) { toast(err.message, { err: true }); } }
-    dirty = true; thumbs();
+    const pics = files.filter(x => x.type.startsWith('image/'));
+    if (!pics.length) return;
+    for (const file of pics) { try { imgs.push({ id: uid(), data: await compress(file), tf: imgs.length ? '' : 'Entry', dirty: true }); } catch (err) { toast(err.message, { err: true }); } }
+    dirty = true; thumbs(); calc();
+    if ($('[data-s="charts"]', f).classList.contains('off')) toast(pics.length > 1 ? `${pics.length} charts added` : 'Chart added');
   };
-  body.addEventListener('paste', e => {
+  const applyHide = () => { const h = hidden(); $$('.fp-sec', f).forEach(s => s.classList.toggle('off', h.has(s.dataset.s))); $('#ffl', f).textContent = cfg.fast ? 'Full form' : 'Fast log'; };
+  $('#fi', f).onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+  const drop = $('#drop', f);
+  body.addEventListener('dragover', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); drop.classList.add('over'); } });
+  body.addEventListener('dragleave', e => { if (!body.contains(e.relatedTarget)) drop.classList.remove('over'); });
+  body.addEventListener('drop', e => { if (!e.dataTransfer?.files?.length) return; e.preventDefault(); drop.classList.remove('over'); addFiles([...e.dataTransfer.files]); });
+  // Paste anywhere while the form is the top layer, not only when a field has focus.
+  const onPaste = e => {
+    if (topLayer() !== L) return;
     const files = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean);
     if (files.length) { e.preventDefault(); addFiles(files); }
-  });
+  };
+  addEventListener('paste', onPaste);
+  L.onClose = () => removeEventListener('paste', onPaste);
+  f.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); f.requestSubmit(); } });
   f.addEventListener('input', e => {
     dirty = true;
-    const el = e.target;
+    const el = e.target, g = el.closest('[data-seg]');
     if (el.closest('[data-seg="session"]')) sesTouched = true;
     if ((el.name === 'date' || el.name === 'time') && !sesTouched) {
       const s = sessionAt(f.date.value, f.time.value);
       $$('[data-seg="session"] button', f).forEach(b => b.classList.toggle('on', b.dataset.v === s));
     }
+    if (g?.classList.contains('rate')) $('#rv-' + g.dataset.seg, f).textContent = segVal(f, g.dataset.seg) || '–';
     if (el.closest('[data-chips="setupq"]')) f.setup.value = chipVals(f, 'setupq')[0] || '';
     if (el.name === 'setup') $$('[data-chips="setupq"] .chip', f).forEach(c => c.classList.toggle('on', c.dataset.v === el.value.trim()));
     if (el.dataset?.tog === 'rules') rulesTouched = true;
@@ -194,18 +270,33 @@ function mountForm(L, body, t, imgs, done) {
   f.addEventListener('change', e => { if (e.target.dataset?.tf !== undefined) { imgs[+e.target.dataset.tf].tf = e.target.value; imgs[+e.target.dataset.tf].tfDirty = true; dirty = true; } });
   f.addEventListener('click', async e => {
     const rm = e.target.closest('[data-rm]'), dr = e.target.closest('[data-draw]');
-    if (rm) { const [im] = imgs.splice(+rm.dataset.rm, 1); if ((t.imgIds || []).includes(im.id)) removed.push(im.id); dirty = true; thumbs(); }
+    if (rm) { const [im] = imgs.splice(+rm.dataset.rm, 1); if ((t.imgIds || []).includes(im.id)) removed.push(im.id); dirty = true; thumbs(); calc(); }
     if (dr) { const im = imgs[+dr.dataset.draw], out = await draw(im.data); if (out) { im.data = out; im.dirty = true; dirty = true; thumbs(); } }
+    if (e.target.closest('#ffast')) { cfg.fast = !cfg.fast; saveCfg(); applyHide(); }
+    if (e.target.closest('#fcz')) {
+      const { body: b } = sheet(`<div class="sheet-h"><b>Form sections</b><button class="btn sm" data-close>Done</button></div><div class="sheet-b">
+        <p class="hint" style="margin:0 0 8px">Hide what you never fill in. Fast log shows only when, prices and setup.</p>
+        ${SECTIONS.filter(s => !FAST.includes(s[0])).map(([k, h, p]) => `<div class="tog-r"><span>${h}<small class="t3" style="display:block;font-size:11.5px">${p}</small></span>${tog('fs-' + k, !cfg.formHide.includes(k))}</div>`).join('')}</div>`, { cls: 'narrow' });
+      b.addEventListener('click', ev => {
+        const tg = ev.target.closest('[data-tog]');
+        if (!tg) return;
+        const k = tg.dataset.tog.slice(3), on = !tg.classList.contains('on'); // the shared handler flips .on after this runs
+        cfg.formHide = on ? cfg.formHide.filter(x => x !== k) : [...cfg.formHide, k]; saveCfg(); applyHide();
+      });
+    }
   });
-  $('#cx', f).onclick = () => { if (L.guard()) { dirty = false; done(null); } };
+  $('#cx', f).onclick = $('#cx2', f).onclick = () => { if (L.guard()) { dirty = false; done(null); } };
+  let busy = false; // a double click or a second Ctrl + Enter would close two layers and leave the page
   f.onsubmit = async e => {
     e.preventDefault();
+    if (busy) return;
     const o = read();
     if (!/^\d{4}-\d\d-\d\d$/.test(o.date)) return toast('Pick a date', { err: true });
     if (o.entry != null && o.entry === o.stop) return toast('Stop can’t equal entry', { err: true });
     o.imgIds = imgs.map(i => i.id);
+    busy = true;
     try { await saveTrade(o, imgs, removed); }
-    catch (err) { return toast('Save failed: ' + err.message, { err: true }); }
+    catch (err) { busy = false; return toast('Save failed: ' + err.message, { err: true }); }
     if (o.setup && !cfg.setups.includes(o.setup)) { cfg.setups.push(o.setup); saveCfg(); }
     dirty = false; done(o);
   };

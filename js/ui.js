@@ -1,5 +1,6 @@
-// Shared UI: formatting, icons, layers (sheets with back-button support), toasts, tooltips, charts.
-import { ymd, parseYmd, daysBetween } from './core.js';
+// Shared UI: formatting (R / $ / %), icons, layers (sheets with back-button support), toasts, tooltips, charts.
+import { ymd, parseYmd, daysBetween, rOf, usdOf } from './core.js';
+import { cfg } from './db.js';
 
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -7,10 +8,14 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '');
 const ok = v => typeof v === 'number' && Number.isFinite(v);
 export const fR = (r, d = 2) => (!ok(r) ? '—' : sgn(r) + Math.abs(r).toFixed(d) + 'R');
-export const f$ = (v, signed = true) => (!ok(v) ? '—' : (signed ? sgn(v) : v < 0 ? '−' : '') + '$' +
+export const f$ = (v, signed = true) => (!ok(v) ? '—' : cfg.priv ? '$•••' : (signed ? sgn(v) : v < 0 ? '−' : '') + '$' +
   Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: Math.abs(v) < 10 ? 2 : 0 }));
 export const fN = (v, d = 2) => (!ok(v) ? '—' : (+v.toFixed(d)).toLocaleString('en-US', { maximumFractionDigits: d }));
 export const pct = (v, d = 0) => (!ok(v) ? '—' : (v * 100).toFixed(d) + '%');
+export const fP = (v, d = 2) => (!ok(v) ? '—' : sgn(v) + Math.abs(v).toFixed(d) + '%');
+// A trade's result in the unit picked in the corner: R, $ or % of the account.
+export const uv = t => { if (cfg.unit === 'R') return rOf(t); const u = usdOf(t); return cfg.unit === '$' ? u : u != null && cfg.account ? (u / cfg.account) * 100 : null; };
+export const fu = (v, d) => (cfg.unit === '$' ? f$(v) : cfg.unit === '%' ? fP(v, d) : fR(v, d));
 export const tone = v => (!ok(v) || Math.abs(v) < 1e-9 ? '' : v > 0 ? 'up' : 'dn');
 export const num = v => { v = String(v ?? '').trim().replace(/\s/g, '').replace(',', '.'); return v === '' || !Number.isFinite(+v) ? null : +v; };
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -70,6 +75,30 @@ const P = {
   layers: '<path d="m12 3.5 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
   sparkle: '<path d="M12 3.5c.6 4.2 2.3 5.9 6.5 6.5-4.2.6-5.9 2.3-6.5 6.5-.6-4.2-2.3-5.9-6.5-6.5 4.2-.6 5.9-2.3 6.5-6.5z"/>',
   book: '<path d="M4 5.5C6.5 4 9.5 4 12 5.5 14.5 4 17.5 4 20 5.5v13c-2.5-1.5-5.5-1.5-8 0-2.5-1.5-5.5-1.5-8 0z"/><path d="M12 5.5v13"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5z"/>', pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>', stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.5 3.8 5.3 3.8 8.5s-1.2 6-3.8 8.5c-2.6-2.5-3.8-5.3-3.8-8.5S9.4 6 12 3.5z"/>',
+  building: '<path d="M4.5 20.5V6.5l7-3v17M11.5 8.5h8v12M2.5 20.5h19M7.5 9v.5M7.5 12.5v.5M7.5 16v.5M15 12v.5M15 15.5v.5"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeoff: '<path d="M4 4l16 16M10.6 5.6c.5-.1.9-.1 1.4-.1 6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4M6.5 7.3A16 16 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+  palette: '<path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.2 0 1.8-.9 1.8-1.8 0-1.4-1.2-1.6-1.2-2.8 0-1 .8-1.6 1.8-1.6h2.3a3.8 3.8 0 0 0 3.8-3.8c0-3.9-3.8-7-8.5-7z"/><circle cx="7.8" cy="11" r="1" fill="currentColor"/><circle cx="10.5" cy="7.5" r="1" fill="currentColor"/><circle cx="14.8" cy="7.8" r="1" fill="currentColor"/>',
+  bell: '<path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10zM10 19.5a2 2 0 0 0 4 0"/>',
+  mail: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m3.5 7 8.5 6 8.5-6"/>',
+  more: '<circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/>',
+  calc: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7h7M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01M8.5 15h.01M12 15h.01M15.5 15v2.5"/>',
+  trophy: '<path d="M8 4.5h8v5a4 4 0 0 1-8 0zM8 6H4.5c0 3 1.5 4.5 3.7 4.8M16 6h3.5c0 3-1.5 4.5-3.7 4.8M12 13.5v3.5M8.5 20.5h7M9.5 20.5c0-2 1-3.5 2.5-3.5s2.5 1.5 2.5 3.5"/>',
+  music: '<path d="M9 18V5.5l11-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+  pin: '<path d="M9 3.5h6l-1 5 3.5 3.5h-11L10 8.5zM12 12v8.5"/>',
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+  list: '<path d="M8.5 6h12M8.5 12h12M8.5 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  columns: '<rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M9.2 4v16M14.8 4v16"/>',
+  share: '<path d="M12 15V3.5M7.5 8 12 3.5 16.5 8M5 12.5v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
+  bolt: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
+  brain: '<path d="M9 4.5a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 .5V6a2.5 2.5 0 0 0-3-1.5zM15 4.5a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 .5"/>',
+  door: '<path d="M5 20.5h14M7 20.5V4.5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M13.5 12.5h.01"/>',
+  star: '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/>',
+  news: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M7.5 9h9M7.5 12.5h9M7.5 16h5"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4.5V11h-6.5"/>',
+  logo: '<circle cx="12" cy="12" r="3.2" fill="currentColor"/><ellipse cx="12" cy="12" rx="9.8" ry="4.3" transform="rotate(-28 12 12)"/><circle cx="20.2" cy="7.6" r="1.2" fill="currentColor"/>',
 };
 export const icon = (n, s = 18, sw = 1.6) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ''}</svg>`;
 
@@ -130,9 +159,10 @@ export function initTips() {
   let cur = null;
   const show = el => {
     cur = el; tip.textContent = el.dataset.tip;
-    const r = el.getBoundingClientRect(), half = tip.offsetWidth / 2 + 8; // keep the whole tip on screen
+    const r = el.getBoundingClientRect(), half = tip.offsetWidth / 2 + 8, below = r.top < 90; // keep the whole tip on screen
     tip.style.left = Math.min(innerWidth - half, Math.max(half, r.left + r.width / 2)) + 'px';
-    tip.style.top = Math.max(40, r.top) + 'px';
+    tip.style.top = (below ? r.bottom : r.top) + 'px';
+    tip.classList.toggle('below', below);
     tip.classList.add('on');
   };
   document.addEventListener('pointerover', e => { const el = e.target.closest('[data-tip]'); if (el && el.dataset.tip) show(el); else if (cur) { tip.classList.remove('on'); cur = null; } });
@@ -159,6 +189,7 @@ export function initControls() {
       const g = b.closest('[data-seg]'), wasOn = b.classList.contains('on');
       $$('button', g).forEach(x => { x.classList.remove('on'); x.setAttribute('aria-checked', 'false'); });
       if (!(wasOn && g.hasAttribute('data-toggle'))) { b.classList.add('on'); b.setAttribute('aria-checked', 'true'); }
+      if (g.classList.contains('rate')) { const v = b.classList.contains('on') ? +b.dataset.v : 0; $$('button', g).forEach(x => x.classList.toggle('fill', +x.dataset.v < v)); }
     } else {
       const g = b.closest('[data-chips]');
       if (g.hasAttribute('data-single')) $$('.chip', g).forEach(x => x !== b && x.classList.remove('on'));
@@ -169,9 +200,9 @@ export function initControls() {
 }
 
 // ---------- charts ----------
-export function kpi({ v, label, sub = '', badge = '', c, bars = [], tips = [] }) {
+export function kpi({ v, label, sub = '', badge = '', c, bars = [], tips = [], g = '' }) {
   const m = Math.max(...bars.map(b => Math.abs(b || 0)), 1e-9);
-  return `<div class="kpi" style="--c:${c}">${badge ? `<span class="kpi-b">${badge}</span>` : ''}
+  return `<div class="kpi" style="--c:${c}">${g ? `<span class="kpi-g">${g}</span>` : badge ? `<span class="kpi-b">${badge}</span>` : ''}
     <div class="kpi-v">${v}</div><div class="kpi-l">${label}</div><div class="kpi-s">${sub}</div>
     <div class="kpi-bars">${bars.map((b, i) => `<i class="${b < 0 ? 'neg' : ''}" style="height:${Math.max(5, (Math.abs(b || 0) / m) * 100)}%;opacity:${(0.3 + (0.7 * (i + 1)) / bars.length).toFixed(2)}" ${tips[i] ? `data-tip="${esc(tips[i])}"` : ''}></i>`).join('')}</div></div>`;
 }
@@ -232,3 +263,60 @@ export const compress = (file, max = 1800) => new Promise((res, rej) => {
   im.onerror = () => { URL.revokeObjectURL(u); rej(new Error(`${file.name || 'File'} is not an image`)); };
   im.src = u;
 });
+
+// ---------- time ----------
+const TF = new Map();
+// HH:MM (or HH:MM:SS) in a time zone; null = this device's zone.
+export const timeIn = (tz, d = new Date(), sec = false) => {
+  const k = (tz || '') + sec;
+  if (!TF.has(k)) TF.set(k, new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', ...(sec ? { second: '2-digit' } : {}), hourCycle: 'h23', ...(tz ? { timeZone: tz } : {}) }));
+  return TF.get(k).format(d);
+};
+// "3d 4h", "2h 14m", "14m 05s"
+export function countdown(ms) {
+  if (ms <= 0) return 'now';
+  const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m ${String(s % 60).padStart(2, '0')}s`;
+}
+// "1:02:33"
+export const elapsed = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+
+// ---------- small charts ----------
+// Smooth path through [[x, y], …] (Catmull-Rom as cubic Béziers).
+export function smooth(p) {
+  if (p.length < 2) return '';
+  let d = `M${p[0][0].toFixed(1)},${p[0][1].toFixed(1)}`;
+  for (let i = 0; i < p.length - 1; i++) {
+    const a = p[i - 1] || p[i], b = p[i], c = p[i + 1], e = p[i + 2] || c;
+    d += `C${(b[0] + (c[0] - a[0]) / 6).toFixed(1)},${(b[1] + (c[1] - a[1]) / 6).toFixed(1)} ${(c[0] - (e[0] - b[0]) / 6).toFixed(1)},${(c[1] - (e[1] - b[1]) / 6).toFixed(1)} ${c[0].toFixed(1)},${c[1].toFixed(1)}`;
+  }
+  return d;
+}
+// Half-circle gauge for v in 0..1.
+export function gauge(v, { c = 'var(--ac)', w = 64, sw = 8 } = {}) {
+  const len = Math.PI * 40, f = Math.max(0, Math.min(1, ok(v) ? v : 0));
+  return `<svg width="${w}" height="${Math.round(w * 0.58)}" viewBox="0 0 100 58" aria-hidden="true"><path d="M10 50a40 40 0 0 1 80 0" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="${sw}" stroke-linecap="round"/>
+    <path d="M10 50a40 40 0 0 1 80 0" fill="none" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${(f * len).toFixed(1)} 999" style="stroke:${c};filter:drop-shadow(0 0 5px ${c})"/></svg>`;
+}
+export function radar(vals, labels, { max = 10, c = 'var(--ac)' } = {}) {
+  const n = vals.length, pt = (i, f) => { const a = -Math.PI / 2 + (i / n) * 2 * Math.PI; return `${(150 + Math.cos(a) * 96 * f).toFixed(1)},${(128 + Math.sin(a) * 96 * f).toFixed(1)}`; };
+  return `<svg class="radar" viewBox="0 0 300 256" aria-hidden="true">${[0.25, 0.5, 0.75, 1].map(f => `<polygon points="${vals.map((_, i) => pt(i, f)).join(' ')}" fill="none" stroke="rgba(255,255,255,.07)"/>`).join('')}
+    ${vals.map((_, i) => `<line x1="150" y1="128" x2="${pt(i, 1).split(',')[0]}" y2="${pt(i, 1).split(',')[1]}" stroke="rgba(255,255,255,.06)"/>`).join('')}
+    <polygon points="${vals.map((v, i) => pt(i, Math.max(0.05, (v || 0) / max))).join(' ')}" stroke-width="2" stroke-linejoin="round" style="fill:color-mix(in srgb,${c} 22%,transparent);stroke:${c};filter:drop-shadow(0 0 10px ${c});transition:all .4s"/>
+    ${labels.map((l, i) => { const [x, y] = pt(i, 1.2).split(','); return `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle" style="fill:var(--t3);font:500 11px var(--sans)">${esc(l)}</text>`; }).join('')}</svg>`;
+}
+export function spark(vals, c = 'var(--ac)') {
+  if (vals.length < 2) return '<svg viewBox="0 0 64 20"></svg>';
+  const lo = Math.min(...vals), sp = Math.max(...vals) - lo || 1;
+  return `<svg viewBox="0 0 64 20" preserveAspectRatio="none" aria-hidden="true"><path d="${smooth(vals.map((v, i) => [(i / (vals.length - 1)) * 64, 18 - ((v - lo) / sp) * 16]))}" fill="none" stroke-width="1.5" vector-effect="non-scaling-stroke" style="stroke:${c}"/></svg>`;
+}
+// segs: [{ v, c }]
+export function donut(segs, { label = '', sub = '' } = {}) {
+  const tot = segs.reduce((s, x) => s + x.v, 0) || 1, C = 2 * Math.PI * 42;
+  let off = 0;
+  return `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,.06)" stroke-width="9"/>
+    ${segs.map(x => { const len = (x.v / tot) * C, s = `<circle cx="50" cy="50" r="42" fill="none" stroke-width="9" stroke-dasharray="${Math.max(0.01, len - 1.2).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 50 50)" style="stroke:${x.c}"/>`; off += len; return s; }).join('')}
+    <text x="50" y="50" text-anchor="middle" style="fill:#fff;font:600 ${label.length > 7 ? 11 : 14}px var(--mono)">${esc(label)}</text><text x="50" y="63" text-anchor="middle" style="fill:var(--t3);font:7.5px var(--sans)">${esc(sub)}</text></svg>`;
+}
+// 1–10 rating; click the lit number again to clear it.
+export const rate = (name, v) => `<div class="rate" data-seg="${name}" data-toggle role="radiogroup">${[...Array(10)].map((_, i) => `<button type="button" role="radio" aria-checked="${i + 1 === v}" class="${i + 1 === v ? 'on' : i + 1 < (v || 0) ? 'fill' : ''}" data-v="${i + 1}">${i + 1}</button>`).join('')}</div>`;

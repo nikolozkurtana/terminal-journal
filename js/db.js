@@ -1,24 +1,40 @@
-// IndexedDB storage + in-memory state. Everything lives on this device only.
-import { chrono, rOf, usdOf, riskOf, dirOf, stopPts, minutesBetween, ymd } from './core.js';
+// IndexedDB storage + in-memory state + settings. Everything lives on this device only.
+import { chrono, rOf, usdOf, riskOf, dirOf, stopPts, minutesBetween, ymd, READY } from './core.js';
 
 // ---------- settings (small, sync access → localStorage) ----------
+export const WIDGETS = ['hello', 'hero', 'perf', 'curve', 'mind', 'days', 'market', 'cal', 'split', 'heat', 'spread', 'week', 'world', 'live', 'recent'];
 const DEF = {
   name: '', account: null, riskPct: 1, maxRiskPct: 2, dailyLossR: 2, maxTrades: 3, riskUsd: null,
   pv: { NQ: 20, MNQ: 2, USTEC: 1 },
   setups: ['Sweep → MSS → FVG', 'OB retest', 'Judas swing', 'Silver Bullet'],
   model: ['Liquidity sweep', 'MSS', 'FVG', 'Order block', 'Premium / discount', 'Killzone timing', 'HTF bias aligned', 'SMT divergence'],
   mistakes: ['FOMO', 'Moved stop', 'Oversized', 'Revenge trade', 'Early exit', 'Late entry', 'No setup', 'Overtrading', 'Ignored news'],
-  emotions: ['Calm', 'Confident', 'Patient', 'Anxious', 'Impatient', 'Greedy', 'Fearful', 'Tilted'],
+  emotions: ['Calm', 'Focused', 'Patient', 'Disciplined', 'Confident', 'Prepared', 'Selective'],
+  hurt: ['FOMO', 'Revenge', 'Greedy', 'Impatient', 'Fearful', 'Anxious', 'Frustrated', 'Overconfident', 'Distracted', 'Tired'],
   routine: ['Slept well', 'Checked news calendar', 'Marked HTF levels', 'Defined daily bias', 'Set max loss'],
+  intents: ['Only A+ setups', 'Max 2 trades', 'Walk away after 2 losses', 'Wait for the killzone', 'Respect my stop', 'No trading into news'],
   categories: ['Playbook', 'Psychology', 'Ideas', 'Market notes'],
   map: { links: true, labels: true, motion: true, comets: true },
+  unit: 'R', priv: false, fast: false, formHide: [], globe: false, sound: 'rain', mailRead: [],
+  look: { theme: 'void', accent: '#7c5cff', cards: 'glass', bg: 'stars', parallax: true, glide: true, trail: false, win: '#2fe6a0', loss: '#ff5468', saved: [] },
+  dash: { order: WIDGETS, hidden: [] },
+  cols: ['time', 'inst', 'dir', 'session', 'setup', 'grade', 'entry', 'exit', 'size', 'r', 'usd', 'rules', 'img'],
+  props: [], study: { min: 0, sessions: 0, yt: '' },
 };
 export const cfg = (() => {
   let raw = {};
   try { raw = JSON.parse(localStorage.getItem('cfg') || '{}') || {}; } catch { /* corrupt → defaults */ }
-  const c = { ...structuredClone(DEF), ...raw, pv: { ...DEF.pv, ...(raw.pv || {}) }, map: { ...DEF.map, ...(raw.map || {}) } };
+  const c = { ...structuredClone(DEF), ...raw, pv: { ...DEF.pv, ...(raw.pv || {}) }, map: { ...DEF.map, ...(raw.map || {}) },
+    look: { ...DEF.look, ...(raw.look || {}) }, study: { ...DEF.study, ...(raw.study || {}) } };
   if (raw.risk != null && c.riskUsd == null) c.riskUsd = raw.risk; // v1 stored a default risk $ as `risk`
   delete c.risk;
+  if (!raw.hurt && Array.isArray(raw.emotions)) { // v2 kept good and bad feelings in one list
+    const bad = new Set([...DEF.hurt, 'Tilted']);
+    c.hurt = [...new Set([...raw.emotions.filter(e => bad.has(e)), ...DEF.hurt])];
+    c.emotions = [...new Set([...raw.emotions.filter(e => !bad.has(e)), ...DEF.emotions])];
+  }
+  const d = raw.dash || {};
+  c.dash = { order: [...new Set([...(d.order || []).filter(w => WIDGETS.includes(w)), ...WIDGETS])], hidden: (d.hidden || []).filter(w => WIDGETS.includes(w)) };
   return c;
 })();
 export const saveCfg = () => localStorage.setItem('cfg', JSON.stringify(cfg));
@@ -45,6 +61,8 @@ const tx = (stores, mode, fn) => open().then(d => new Promise((res, rej) => {
 }));
 const all = s => tx(s, 'readonly', o => o.getAll());
 export const getImg = id => tx('imgs', 'readonly', o => o.get(id));
+export const putImg = (id, data) => tx('imgs', 'readwrite', o => o.put({ id, data, tf: '' }));
+export const delImg = id => tx('imgs', 'readwrite', o => o.delete(id));
 
 // ---------- state ----------
 export const S = { trades: [], days: {}, notes: [], ready: false };
@@ -66,8 +84,7 @@ export async function load() {
 export async function saveTrade(t, imgs = [], removed = []) {
   t.updated = Date.now(); t.created ??= t.updated;
   await tx(['trades', 'imgs'], 'readwrite', (ts, is) => {
-    for (const im of imgs) if (im.dirty) is.put({ id: im.id, data: im.data, tf: im.tf || '' });
-    for (const im of imgs) if (!im.dirty && im.tfDirty) is.put({ id: im.id, data: im.data, tf: im.tf || '' });
+    for (const im of imgs) if (im.dirty || im.tfDirty) is.put({ id: im.id, data: im.data, tf: im.tf || '' });
     for (const k of removed) is.delete(k);
     ts.put(t);
   });
@@ -75,18 +92,28 @@ export async function saveTrade(t, imgs = [], removed = []) {
   S.trades = S.trades.filter(x => x.id !== t.id).concat(t).sort(chrono).reverse();
   changed();
 }
-// Deletes and returns an undo function that restores trade and charts exactly.
-export async function deleteTrade(id) {
-  const t = S.trades.find(x => x.id === id);
-  if (!t) return null;
-  const imgs = (await Promise.all((t.imgIds || []).map(getImg))).filter(Boolean);
-  await tx(['trades', 'imgs'], 'readwrite', (ts, is) => { ts.delete(id); (t.imgIds || []).forEach(k => is.delete(k)); });
-  S.trades = S.trades.filter(x => x.id !== id); changed();
+// Many trades at once (bulk edit, CSV import).
+export async function saveTrades(list) {
+  const now = Date.now();
+  for (const t of list) { t.updated = now; t.created ??= now; }
+  await tx('trades', 'readwrite', o => list.forEach(t => o.put(t)));
+  const ids = new Set(list.map(t => t.id));
+  S.trades = S.trades.filter(x => !ids.has(x.id)).concat(list).sort(chrono).reverse();
+  changed();
+}
+// Deletes and returns an undo function that restores trades and charts exactly.
+export async function deleteTrades(ids) {
+  const ts = S.trades.filter(t => ids.includes(t.id));
+  if (!ts.length) return null;
+  const imgs = (await Promise.all(ts.flatMap(t => t.imgIds || []).map(getImg))).filter(Boolean);
+  await tx(['trades', 'imgs'], 'readwrite', (a, b) => ts.forEach(t => { a.delete(t.id); (t.imgIds || []).forEach(k => b.delete(k)); }));
+  S.trades = S.trades.filter(t => !ids.includes(t.id)); changed();
   return async () => {
-    await tx(['trades', 'imgs'], 'readwrite', (ts, is) => { imgs.forEach(im => is.put(im)); ts.put(t); });
-    S.trades = S.trades.concat(t).sort(chrono).reverse(); changed();
+    await tx(['trades', 'imgs'], 'readwrite', (a, b) => { imgs.forEach(im => b.put(im)); ts.forEach(t => a.put(t)); });
+    S.trades = S.trades.concat(ts).sort(chrono).reverse(); changed();
   };
 }
+export const deleteTrade = id => deleteTrades([id]);
 export async function saveDay(date, patch) {
   const d = { ...(S.days[date] || { date }), ...patch, updated: Date.now() };
   await tx('days', 'readwrite', o => o.put(d));
@@ -108,22 +135,26 @@ export async function deleteNote(id) {
 // ---------- backup ----------
 export async function exportJSON() {
   const [trades, days, imgs, notes] = await Promise.all([all('trades'), all('days'), all('imgs'), all('notes')]);
-  download(`terminal-journal-${ymd(new Date())}.json`, JSON.stringify({ app: 'terminal-journal', v: 2, at: new Date().toISOString(), cfg, trades, days, imgs, notes }), 'application/json');
+  download(`terminal-journal-${ymd(new Date())}.json`, JSON.stringify({ app: 'terminal-journal', v: 3, at: new Date().toISOString(), cfg, trades, days, imgs, notes }), 'application/json');
 }
-export function exportCSV() {
+const yesNo = v => (v === true ? 'yes' : v === false ? 'no' : '');
+export function exportCSV(list = S.trades, name = 'trades') {
   const cols = ['date', 'time', 'timeOut', 'instrument', 'direction', 'session', 'setup', 'grade', 'bias', 'entry', 'stop', 'target', 'exit',
-    'contracts', 'fees', 'stopPts', 'risk$', 'pnl$', 'R', 'rulesFollowed', 'model', 'mistakes', 'emotions', 'minutes', 'notes'];
+    'contracts', 'fees', 'stopPts', 'risk$', 'pnl$', 'R', 'rulesFollowed', 'model', 'mistakes', 'emotions', 'minutes', 'test', 'account',
+    'confidence', 'focus', 'setupRating', 'stopHonoured', 'exitedAsPlanned', 'revenge', 'overLimit', 'htf', 'ltf', 'why', 'notes'];
   const q = v => { const s = v == null ? '' : String(v); return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const rows = S.trades.slice().reverse().map(t => [t.date, t.time, t.timeOut, t.instrument, dirOf(t) > 0 ? 'long' : dirOf(t) < 0 ? 'short' : '',
+  const acct = id => cfg.props.find(p => p.id === id)?.name || '';
+  const rows = list.slice().sort(chrono).map(t => [t.date, t.time, t.timeOut, t.instrument, dirOf(t) > 0 ? 'long' : dirOf(t) < 0 ? 'short' : '',
     t.session, t.setup, t.grade, t.bias, t.entry, t.stop, t.target, t.exit, t.contracts, t.fees, stopPts(t), round(riskOf(t)), round(usdOf(t)),
     round(rOf(t), 3), t.rules !== false ? 'yes' : 'no', (t.model || []).join(' | '), (t.mistakes || []).join(' | '), (t.emotions || []).join(' | '),
-    minutesBetween(t.time, t.timeOut), t.notes].map(q).join(','));
-  download(`terminal-trades-${ymd(new Date())}.csv`, '﻿' + [cols.join(','), ...rows].join('\n'), 'text/csv');
+    minutesBetween(t.time, t.timeOut), t.test === 'back' ? 'backtest' : 'live', acct(t.acct), t.conf, t.focus, t.setupRating,
+    yesNo(t.exec?.stop), yesNo(t.exec?.plan), yesNo(t.exec?.revenge), yesNo(t.exec?.limit), t.htf, t.ltf, t.why, t.notes].map(q).join(','));
+  download(`terminal-${name}-${ymd(new Date())}.csv`, '﻿' + [cols.join(','), ...rows].join('\n'), 'text/csv');
 }
 const round = (v, d = 2) => (v == null ? '' : +v.toFixed(d));
-function download(name, text, type) {
+export function download(name, data, type) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
   a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -135,6 +166,8 @@ export async function importJSON(text) {
   if (d?.app !== 'terminal-journal' || !Array.isArray(d.trades)) throw new Error('Not a Terminal journal backup');
   const str = (v, max = 20000) => (typeof v === 'string' ? v.slice(0, max) : '');
   const n = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const r10 = v => (n(v) != null && v >= 1 && v <= 10 ? Math.round(v) : null);
+  const yn = v => (v === true || v === false ? v : null);
   const arr = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string').map(x => x.slice(0, 80)).slice(0, 50) : []);
   const isDate = v => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v);
   const trades = d.trades.filter(t => typeof t?.id === 'string' && isDate(t.date)).map(t => ({
@@ -143,15 +176,19 @@ export async function importJSON(text) {
     entry: n(t.entry), stop: n(t.stop), target: n(t.target), exit: n(t.exit), contracts: n(t.contracts), pv: n(t.pv), fees: n(t.fees),
     risk: n(t.risk), pnl: n(t.pnl), rules: t.rules !== false, model: arr(t.model), mistakes: arr(t.mistakes), emotions: arr(t.emotions),
     notes: str(t.notes), imgIds: arr(t.imgIds), created: n(t.created), updated: n(t.updated),
+    conf: r10(t.conf), focus: r10(t.focus), setupRating: r10(t.setupRating), test: t.test === 'back' ? 'back' : 'live',
+    exec: { stop: yn(t.exec?.stop), plan: yn(t.exec?.plan), revenge: yn(t.exec?.revenge), limit: yn(t.exec?.limit) },
+    acct: str(t.acct, 40), why: str(t.why, 5000), htf: str(t.htf, 10), ltf: str(t.ltf, 10),
   }));
-  const dayKeys = ['bias', 'dol', 'levels', 'news', 'plan', 'well', 'improve', 'lesson', 'grade', 'note'];
+  const dayKeys = ['bias', 'dol', 'levels', 'news', 'plan', 'well', 'improve', 'lesson', 'grade', 'note', 'intention', 'rule', 'avoid'];
   const days = (d.days || []).filter(x => isDate(x?.date)).map(x => ({
     date: x.date, ...Object.fromEntries(dayKeys.map(k => [k, str(x[k])])), routine: arr(x.routine),
-    before: n(x.before), after: n(x.after), updated: n(x.updated),
+    before: n(x.before), after: n(x.after), updated: n(x.updated), live: n(x.live), ended: n(x.ended),
+    ready: x.ready && typeof x.ready === 'object' ? Object.fromEntries(READY.filter(k => r10(x.ready[k])).map(k => [k, r10(x.ready[k])])) : undefined,
   }));
   const notes = (d.notes || []).filter(x => typeof x?.id === 'string').map(x => ({
     id: x.id.slice(0, 40), kind: x.kind === 'week' ? 'week' : 'note', title: str(x.title, 200), body: str(x.body, 100000), cat: str(x.cat, 40),
-    tags: arr(x.tags), date: isDate(x.date) ? x.date : '', week: isDate(x.week) ? x.week : '',
+    tags: arr(x.tags), date: isDate(x.date) ? x.date : '', week: isDate(x.week) ? x.week : '', pinned: x.pinned === true,
     best: str(x.best), worst: str(x.worst), patterns: str(x.patterns), focus: str(x.focus), rating: n(x.rating),
     created: n(x.created), updated: n(x.updated),
   }));
@@ -161,11 +198,17 @@ export async function importJSON(text) {
     trades.forEach(x => a.put(x)); days.forEach(x => b.put(x)); notes.forEach(x => c.put(x)); imgs.forEach(x => e.put(x));
   });
   if (d.cfg && typeof d.cfg === 'object') {
-    for (const k of ['setups', 'model', 'mistakes', 'emotions', 'routine', 'categories']) if (Array.isArray(d.cfg[k])) cfg[k] = arr(d.cfg[k]);
+    for (const k of ['setups', 'model', 'mistakes', 'emotions', 'hurt', 'routine', 'intents', 'categories']) if (Array.isArray(d.cfg[k])) cfg[k] = arr(d.cfg[k]);
     for (const k of ['account', 'riskPct', 'maxRiskPct', 'dailyLossR', 'maxTrades', 'riskUsd']) if (n(d.cfg[k]) != null) cfg[k] = n(d.cfg[k]);
     if (cfg.riskUsd == null && n(d.cfg.risk) != null) cfg.riskUsd = n(d.cfg.risk); // v1 backups call it `risk`
     if (typeof d.cfg.name === 'string' && !cfg.name) cfg.name = str(d.cfg.name, 60);
     if (d.cfg.pv && typeof d.cfg.pv === 'object') for (const [k, v] of Object.entries(d.cfg.pv)) if (n(v) > 0) cfg.pv[str(k, 20)] = v;
+    if (Array.isArray(d.cfg.props)) for (const p of d.cfg.props) if (typeof p?.id === 'string' && !cfg.props.some(x => x.id === p.id)) cfg.props.push({
+      id: p.id.slice(0, 40), name: str(p.name, 60), firm: str(p.firm, 60), phase: str(p.phase, 20), status: str(p.status, 20), start: isDate(p.start) ? p.start : '',
+      size: n(p.size), target: n(p.target), dd: n(p.dd), daily: n(p.daily), minDays: n(p.minDays), split: n(p.split), trailing: p.trailing !== false,
+      payouts: (Array.isArray(p.payouts) ? p.payouts : []).filter(x => isDate(x?.date) && n(x.amount) != null).map(x => ({ date: x.date, amount: n(x.amount) })),
+    });
+    if (n(d.cfg.study?.min) != null) cfg.study.min = Math.max(cfg.study.min, n(d.cfg.study.min));
     saveCfg();
   }
   await load(); changed();

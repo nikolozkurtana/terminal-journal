@@ -1,7 +1,34 @@
 // Small renderers shared by several pages.
-import { rOf, usdOf, outcome, stats, mondayOf, addDays } from './core.js';
+import { rOf, usdOf, outcome, stats, mondayOf, addDays, parseYmd, hasPlan, hasReview, MARKETS, isOpen, wallTime, partsIn } from './core.js';
 import { S, cfg } from './db.js';
-import { esc, fR, f$, tone, icon, relDay, today } from './ui.js';
+import { esc, fR, f$, fu, uv, tone, icon, relDay, today, timeIn, countdown } from './ui.js';
+
+// ---------- market clocks (Markets page, MARKET drawer, Start session) ----------
+const pad = n => String(n).padStart(2, '0');
+const dayIn = (now, tz) => { const p = partsIn(now, tz); return `${p.year}-${pad(p.month)}-${pad(p.day)}`; };
+// When the market next closes (if open) or opens (skipping weekends).
+export function nextEdge(m, now = new Date()) {
+  const day = dayIn(now, m.tz);
+  if (isOpen(m, now)) return { open: true, at: wallTime(day, m.close, m.tz) };
+  for (let i = 0; i < 8; i++) {
+    const d = addDays(day, i), at = wallTime(d, m.open, m.tz), wd = parseYmd(d).getDay();
+    if (wd && wd < 6 && at > now) return { open: false, at };
+  }
+  return { open: false, at: now };
+}
+export const gmt = () => { const o = -new Date().getTimezoneOffset() / 60; return `GMT${o >= 0 ? '+' : '−'}${Math.abs(o)}`; };
+function clockCells(now = new Date()) {
+  return [...MARKETS.map(m => { const e = nextEdge(m, now); return { name: m.city, t: timeIn(m.tz, now), open: e.open, sub: `${e.open ? 'Closes' : 'Opens'} in ${countdown(e.at - now)}` }; }),
+    { name: 'You · ' + gmt(), t: timeIn(null, now), me: true, sub: now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) }];
+}
+export const clocks = () => `<div class="clocks">${clockCells().map(c => `<div class="clk-c ${c.open ? 'open' : ''}"><small><i ${c.me ? 'style="background:var(--ac);box-shadow:0 0 8px var(--ac)"' : ''}></i>${esc(c.name)}</small><b>${c.t}</b><span>${c.sub}</span></div>`).join('')}</div>`;
+export function tickClocks(root) {
+  const cells = clockCells();
+  root.querySelectorAll('.clk-c').forEach((el, i) => {
+    const c = cells[i]; if (!c) return;
+    el.classList.toggle('open', !!c.open); el.querySelector('b').textContent = c.t; el.querySelector('span').textContent = c.sub;
+  });
+}
 
 const lastSeen = (() => { const p = +localStorage.getItem('lastSeen') || 0; localStorage.setItem('lastSeen', Date.now()); return p; })();
 // "Happy Monday, Niko." plus when you were last here: used by Home and the notes map.
@@ -17,8 +44,7 @@ export function greet() {
   return { head, sub };
 }
 
-export const hasPlan = d => !!(d && (d.bias || d.dol || d.levels || d.news || d.plan || d.routine?.length));
-export const hasReview = d => !!(d && (d.well || d.improve || d.lesson || d.note || d.grade));
+export { hasPlan, hasReview };
 // Stats for each of the last `n` weeks (Mon–Sun), oldest first.
 export function weekly(ts, n = 8) {
   const mon = mondayOf(today());
@@ -32,13 +58,13 @@ export const catColor = (cat, cats) => CAT_C[Math.max(0, cats.indexOf(cat)) % CA
 export const firstLine = (s, n = 90) => { const l = String(s || '').trim().split('\n').find(x => x.trim()) || ''; return l.length > n ? l.slice(0, n - 1) + '…' : l; };
 
 export function tradeItem(t, { date = true } = {}) {
-  const r = rOf(t), o = outcome(r);
+  const r = rOf(t), o = outcome(r), v = uv(t);
   const sub = [date && relDay(t.date), t.time, t.instrument, t.session, t.grade && 'Grade ' + t.grade].filter(Boolean).map(esc).join(' · ');
   return `<button class="li" data-act="trade" data-id="${esc(t.id)}">
     <span class="li-ic ${o}">${icon(o === 'win' ? 'up' : o === 'loss' ? 'down' : 'clock', 16, 2)}</span>
     <span class="li-m"><div class="li-t">${esc(t.setup || 'No setup')}</div>
       <div class="li-s">${sub}${t.rules === false ? ' · <span class="dn">rule broken</span>' : ''}${t.imgIds?.length ? ` · ${icon('image', 11)}`.replace('class="i"', 'class="i" style="display:inline;vertical-align:-1px"') : ''}</div></span>
-    <span class="li-r"><b class="${tone(r)}">${r == null ? 'open' : fR(r)}</b><small>${f$(usdOf(t))}</small></span></button>`;
+    <span class="li-r"><b class="${tone(v)}">${v == null ? 'open' : fu(v)}</b><small>${cfg.unit === 'R' ? f$(usdOf(t)) : fR(r)}</small></span></button>`;
 }
 
 // Everything written in the journal, newest first: day plans, day reviews, notes, weekly reviews.

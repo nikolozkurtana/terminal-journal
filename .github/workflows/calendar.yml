@@ -1,0 +1,29 @@
+# Mirrors the public ForexFactory weekly calendar to a one-commit `data` branch every hour.
+# The app reads it from raw.githubusercontent.com (which allows browser reads; the original feed does not).
+name: calendar
+on:
+  schedule: [{ cron: '7 * * * *' }]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: calendar
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch and publish
+        run: |
+          curl -fsS -m 30 -A "calendar-mirror" https://nfs.faireconomy.media/ff_calendar_thisweek.json -o raw.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open('raw.json'))
+          assert isinstance(d, list) and d, 'empty feed'
+          keep = [{k: str(e.get(k, ''))[:120] for k in ('title', 'country', 'date', 'impact', 'forecast', 'previous')}
+                  for e in d if e.get('impact') in ('High', 'Medium', 'Holiday')]
+          json.dump(keep, open('calendar.json', 'w'), separators=(',', ':'))
+          PY
+          rm raw.json
+          git init -q -b data
+          git add calendar.json
+          git -c user.name=calendar-bot -c user.email=calendar-bot@users.noreply.github.com commit -qm "calendar $(date -u +%FT%RZ)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

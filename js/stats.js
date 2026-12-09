@@ -1,103 +1,308 @@
-// Stats: performance, distribution, breakdowns, discipline and psychology.
-import { stats, group, equity, histogram, rOf, riskOf, plannedRR, minutesBetween, parseYmd, addDays, SESSIONS } from './core.js';
-import { S, cfg } from './db.js';
-import { $, esc, fR, f$, fN, pct, tone, icon, kpi, hbars, mountCurve, seg, segVal, today, dateLabel, MOODS, initials } from './ui.js';
-import { weekly } from './parts.js';
+// Analytics: overview, edge, mind, breakdowns, report. Results follow the R / $ / % switch; win rate, profit factor and the edge score stay in R.
+import { stats, statsU, group, histogram, rOf, riskOf, plannedRR, minutesBetween, parseYmd, addDays, dirOf, isClosed, chrono, edgeScore, habits, readiness, readyWord, sessionAt, SESSIONS } from './core.js';
+import { S, cfg, download } from './db.js';
+import { $, esc, fR, fN, pct, tone, icon, kpi, hbars, mountCurve, seg, segVal, today, nowHM, dateLabel, MOODS, initials, uv, fu, gauge, toast, sheet } from './ui.js';
+import { weekly, tradeItem, gmt } from './parts.js';
 
-let range = 'all', inst = '';
-const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const TABS = [['overview', 'Overview'], ['edge', 'Edge'], ['mind', 'Mind'], ['breakdowns', 'Breakdowns'], ['report', 'Report']];
+const UNIT = { R: 'R multiples', $: 'dollars', '%': '% of account' };
+const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], WDL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const GRADES = ['A+', 'A', 'B', 'C'], READY_W = ['Prime', 'Ready', 'Needs work', 'Sit out', 'Not rated'];
+const DUR = [[5, 'Under 5m'], [15, '5–15m'], [30, '15–30m'], [60, '30–60m'], [120, '1–2h'], [Infinity, 'Over 2h']];
+let range = 'all', inst = '', test = 'live', tab = 'overview', root = null, ci = 0, curve = null;
 
 function scope() {
   const from = range === 'all' ? '' : addDays(today(), 1 - +range);
-  return S.trades.filter(t => t.date >= from && (!inst || t.instrument === inst));
+  return S.trades.filter(t => t.date >= from && (!inst || t.instrument === inst) && (test === 'all' || (t.test === 'back') === (test === 'back')));
 }
-const rowsOf = (gs, go) => gs.map(x => ({ k: x.k, val: x.totR, right: `<span class="${tone(x.totR)}">${fR(x.totR, 1)}</span> · ${pct(x.win)} · ${x.n}`,
-  tip: `avg ${fR(x.avgR)} · PF ${x.pf == null ? '—' : x.pf === Infinity ? '∞' : x.pf.toFixed(2)}`, go: go ? go(x.k) : '' }));
-const card = (title, sub, c, body) => `<div class="card"><div class="card-h"><div><h3><span class="dotc" style="--c:${c}"></span>${title}</h3>${sub ? `<p>${sub}</p>` : ''}</div></div>${body}</div>`;
-const mini = (l, v, cls = '', tip = '') => `<div class="card mini" ${tip ? `data-tip="${esc(tip)}"` : ''}><div class="v ${cls}">${v}</div><div class="l">${l}</div></div>`;
+const wdi = t => (parseYmd(t.date).getDay() + 6) % 7;
+const ses = t => t.session || sessionAt(t.date, t.time) || '—';
+const pfS = pf => (pf == null ? '—' : pf === Infinity ? '∞' : pf.toFixed(2));
+const hopt = () => ({ maxTrades: cfg.maxTrades, maxRiskPct: cfg.maxRiskPct, account: cfg.account });
+const byOrder = (gs, order) => gs.sort((a, b) => order.indexOf(a.k) - order.indexOf(b.k));
+const readyOf = t => { const r = S.days[t.date]?.ready; return r && Object.keys(r).length ? readyWord(readiness(r)) : 'Not rated'; };
+// hbars rows in the current unit: bar = total, then total · win % · trades.
+const rowsOf = (gs, go) => gs.map(x => { const u = statsU(x.ts, uv); return { k: x.k, val: u.tot, right: `<span class="${tone(u.tot)}">${fu(u.tot, 1)}</span> · ${pct(x.win)} · ${x.closed}`, tip: `avg ${fu(u.avg)} · PF ${pfS(x.pf)}`, go: go ? go(x.k) : '' }; });
+const best1st = rows => rows.sort((a, b) => b.val - a.val);
+const card = (title, sub, c, body) => `<div class="card" style="--i:${ci++}"><div class="card-h"><div><h3><span class="dotc" style="--c:${c}"></span>${title}</h3>${sub ? `<p>${sub}</p>` : ''}</div></div>${body}</div>`;
+const mini = (l, v, cls = '', tip = '') => `<div class="card mini" style="--i:${ci++}" ${tip ? `data-tip="${esc(tip)}"` : ''}><div class="v ${cls}">${v}</div><div class="l">${l}</div></div>`;
+const row = (cls, html) => `<div class="grid ${cls}" style="margin-top:12px">${html}</div>`;
+const empty = (msg, cta) => `<div class="card"><p class="empty">${msg}</p>${cta ? `<button class="btn ac sm" data-act="new-trade" style="margin-top:8px">${icon('plus', 14, 2.2)} Log trade</button>` : ''}</div>`;
 
-function body() {
-  const ts = scope(), s = stats(ts), wk = weekly(ts), closed = ts.filter(t => rOf(t) != null);
+// R: bins centred on whole and half R, so a −1.03R loss (fees) counts as −1R. $ and %: about 12 bins on round steps.
+function distro(vals) {
+  const R = cfg.unit === 'R';
+  let step = 0.5, a = -2, b = 4;
+  if (!R) {
+    a = Math.min(0, ...vals); b = Math.max(0, ...vals);
+    const raw = (b - a) / 12 || 1, p = 10 ** Math.floor(Math.log10(raw));
+    step = [1, 2, 2.5, 5, 10].map(m => m * p).find(v => v >= raw);
+    a = Math.floor(a / step) * step; b = Math.ceil(b / step) * step;
+  }
+  const bins = histogram(vals, step, a - step / 2, b + step / 2), max = Math.max(1, ...bins.map(x => x.n));
+  const short = v => (R || cfg.unit === '%' ? fN(v, 1) : cfg.priv ? '•' : (v < 0 ? '−' : '') + '$' + (Math.abs(v) >= 1000 ? fN(Math.abs(v) / 1000, 1) + 'k' : fN(Math.abs(v), 0)));
+  return `<div class="histo">${bins.map((x, i) => {
+    const c = x.from + step / 2, edge = R ? (i === 0 ? '≤' : i === bins.length - 1 ? '≥' : '') : '';
+    return `<div data-tip="${x.n} trade${x.n === 1 ? '' : 's'} at ${edge}${fu(c, 1)}"><i class="${c < -1e-9 ? 'neg' : Math.abs(c) < 1e-9 ? 'be' : ''}" style="height:${(x.n / max) * 100}%"></i><small>${bins.length > 10 && i % 2 ? '' : edge + short(c)}</small></div>`;
+  }).join('')}</div>`;
+}
+
+// ---------- overview ----------
+function overview(ts) {
+  const s = stats(ts), u = statsU(ts, uv), closed = ts.filter(isClosed);
+  const wk = weekly(ts), wu = wk.map(w => statsU(ts.filter(t => t.date >= w.from && t.date < addDays(w.from, 7)), uv)), wl = w => dateLabel(w.from, { day: 'numeric', month: 'short' });
   const holds = closed.map(t => minutesBetween(t.time, t.timeOut)).filter(m => m != null);
-  const rrs = ts.map(plannedRR).filter(v => v != null && v > 0);
-  const days = new Set(closed.map(t => t.date)).size;
-  const over = cfg.account ? ts.filter(t => riskOf(t) && riskOf(t) / cfg.account > (cfg.maxRiskPct || 2) / 100).length : 0;
-  // bins centred on whole and half R, so a −1.03R loss (fees) counts as −1R
-  const bins = histogram(closed.map(rOf), 0.5, -2.25, 4.25), bmax = Math.max(1, ...bins.map(b => b.n));
-  const byWd = group(closed, t => WD[(parseYmd(t.date).getDay() + 6) % 7]).sort((a, b) => WD.indexOf(a.k) - WD.indexOf(b.k));
-  const bySes = group(closed, 'session').sort((a, b) => SESSIONS.indexOf(a.k) - SESSIONS.indexOf(b.k));
-  const byHour = group(closed.filter(t => t.time), t => t.time.slice(0, 2) + ':00').sort((a, b) => a.k.localeCompare(b.k));
-  const byGrade = group(closed.filter(t => t.grade), 'grade').sort((a, b) => ['A+', 'A', 'B', 'C'].indexOf(a.k) - ['A+', 'A', 'B', 'C'].indexOf(b.k));
-  const byDir = group(closed, t => (t.entry > t.stop ? 'Long' : 'Short'));
-  const model = cfg.model.map(m => { const yes = closed.filter(t => (t.model || []).includes(m)), no = closed.filter(t => !(t.model || []).includes(m));
-    const a = stats(yes), b = stats(no); return { k: m, n: yes.length, a, b }; }).filter(x => x.n).sort((x, y) => (y.a.avgR ?? -9) - (x.a.avgR ?? -9));
-  const mis = group(ts.filter(t => t.mistakes?.length), t => t.mistakes).sort((a, b) => a.totR - b.totR);
-  const emo = group(closed.filter(t => t.emotions?.length), t => t.emotions).sort((a, b) => b.avgR - a.avgR);
-  const moodR = [1, 2, 3, 4, 5].map(m => { const ds = Object.values(S.days).filter(d => d.before === m).map(d => d.date); const x = stats(closed.filter(t => ds.includes(t.date))); return { m, ...x }; });
-  const confl = closed.length ? stats(closed.filter(t => (t.model || []).length >= Math.ceil(cfg.model.length / 2))) : null;
-
-  return `
-  <div class="grid g4">
-    ${kpi({ v: fR(s.totR), label: 'Net R', sub: `${f$(s.usd)} · ${s.closed} closed`, badge: `${s.open} open`, c: 'var(--orange)', bars: wk.map(w => w.totR), tips: wk.map(w => `Week of ${dateLabel(w.from, { day: 'numeric', month: 'short' })}\n${fR(w.totR)}`) })}
-    ${kpi({ v: pct(s.win), label: 'Win rate', sub: `${s.w}W · ${s.l}L · ${s.be}BE`, badge: `${s.curStreak > 0 ? s.curStreak + 'W' : s.curStreak < 0 ? -s.curStreak + 'L' : '0'} streak`, c: 'var(--green)', bars: wk.map(w => w.win || 0) })}
-    ${kpi({ v: s.pf == null ? '—' : s.pf === Infinity ? '∞' : s.pf.toFixed(2), label: 'Profit factor', sub: `avg win ${fR(s.avgWin, 1)} · loss ${fR(s.avgLoss, 1)}`, badge: `exp ${fR(s.avgR)}`, c: 'var(--blue)', bars: wk.map(w => w.avgR || 0) })}
-    ${kpi({ v: fR(s.maxDD), label: 'Max drawdown', sub: `longest losing run ${s.lossStreak}`, badge: `${s.winStreak} best run`, c: 'var(--red)', bars: wk.map(w => w.maxDD || 0) })}
+  const rrs = ts.map(plannedRR).filter(v => v != null && v > 0), days = new Set(closed.map(t => t.date)).size;
+  const over = cfg.account ? ts.filter(t => riskOf(t) / cfg.account > (cfg.maxRiskPct || 2) / 100).length : 0;
+  const kept = statsU(closed.filter(t => t.rules !== false), uv), broke = statsU(closed.filter(t => t.rules === false), uv);
+  const nc = Math.ceil(cfg.model.length / 2), confl = nc ? statsU(closed.filter(t => (t.model || []).length >= nc), uv) : null;
+  const ranked = u.pts.slice().sort((a, b) => b.v - a.v).map(p => p.t), best = ranked.slice(0, 3), worst = ranked.slice(Math.max(best.length, ranked.length - 3)).reverse();
+  curve = u.pts.map(p => ({ cum: p.cum, dd: p.dd, label: `${dateLabel(p.t.date, { day: 'numeric', month: 'short' })} · ${p.t.setup || ''} ${fu(p.v)}` }));
+  const brokeTxt = !broke.pts.length ? 'No broken-rule trades in this range. Keep it that way.'
+    : broke.tot < 0 ? `Broken-rule trades cost you <b class="dn mono">${fu(broke.tot)}</b> in total.` : `Broken-rule trades still netted <b class="mono">${fu(broke.tot)}</b>. That is luck, not an edge.`;
+  return `<div class="grid g4">
+    ${kpi({ v: fu(u.tot), label: 'Net result', sub: `${s.closed} closed · ${days} trading days`, badge: `${s.open} open`, c: 'var(--orange)', bars: wu.map(x => x.tot), tips: wk.map((w, i) => `Week of ${wl(w)}\n${fu(wu[i].tot)}`) })}
+    ${kpi({ v: pct(s.win), label: 'Win rate', sub: `${s.w}W · ${s.l}L · ${s.be}BE`, badge: `${s.curStreak > 0 ? s.curStreak + 'W' : s.curStreak < 0 ? -s.curStreak + 'L' : '0'} streak`, c: 'var(--green)', bars: wk.map(w => w.win || 0), tips: wk.map(w => `Week of ${wl(w)}\n${pct(w.win)} win · ${w.closed} trades`) })}
+    ${kpi({ v: pfS(s.pf), label: 'Profit factor', sub: `avg win ${fu(u.avgWin, 1)} · loss ${fu(u.avgLoss, 1)}`, badge: `exp ${fu(u.avg)}`, c: 'var(--blue)', bars: wk.map(w => (w.pf === Infinity ? 3 : w.pf) || 0) })}
+    ${kpi({ v: fu(u.maxDD), label: 'Max drawdown', sub: `${u.under < -1e-9 ? `${fu(u.under)} from peak now` : 'At the equity peak'} · losing run ${s.lossStreak}`, badge: `${s.winStreak} best run`, c: 'var(--red)', bars: wu.map(x => x.maxDD) })}
   </div>
-  <div class="card" style="margin-top:12px"><div class="card-h"><div><h3><span class="dotc" style="--c:var(--cyan)"></span>Equity curve</h3><p>Cumulative R per trade · red band is drawdown · hover to inspect</p></div></div><div id="curve"></div></div>
-  <div class="grid g4" style="margin-top:12px">
-    ${mini('Expectancy per trade', f$(s.avgUsd), tone(s.avgUsd))}${mini('Best trade', fR(s.best), 'up')}${mini('Worst trade', fR(s.worst), 'dn')}
+  ${row('', `<div class="card" style="--i:${ci++}"><div class="card-h"><div><h3><span class="dotc" style="--c:var(--cyan)"></span>Equity curve</h3><p>Cumulative ${UNIT[cfg.unit]} per trade · red band is drawdown · hover to inspect</p></div></div><div id="curve"></div></div>`)}
+  ${row('g4', `${mini('Expectancy per trade', fu(u.avg), tone(u.avg))}${mini('Best trade', fu(u.best), tone(u.best))}${mini('Worst trade', fu(u.worst), tone(u.worst))}
     ${mini('Avg planned R:R', rrs.length ? '1:' + fN(rrs.reduce((a, b) => a + b, 0) / rrs.length, 1) : '—', '', 'Average target ÷ stop on trades with a target')}
     ${mini('Avg hold time', holds.length ? Math.round(holds.reduce((a, b) => a + b, 0) / holds.length) + ' min' : '—', '', 'Needs entry and exit time')}
     ${mini('Trades per day', days ? fN(closed.length / days, 1) : '—', '', `${days} trading days`)}
     ${mini('Rules followed', pct(s.rules), s.rules != null && s.rules < 0.9 ? 'dn' : '')}
-    ${mini(`Over ${cfg.maxRiskPct || 2}% risk`, cfg.account ? over : '—', over ? 'dn' : '', cfg.account ? 'Trades risking more than your max' : 'Set account size in your profile')}
-  </div>
-  <div class="grid g2" style="margin-top:12px">
-    ${card('R distribution', 'How often each result happens', 'var(--cyan)', `<div class="histo">${bins.map((b, i) => { const c = b.from + 0.25, edge = i === 0 ? '≤' : i === bins.length - 1 ? '≥' : '';
-          return `<div data-tip="${b.n} trade${b.n === 1 ? '' : 's'} at ${edge}${fN(c, 1)}R"><i class="${c < 0 ? 'neg' : c === 0 ? 'be' : ''}" style="height:${(b.n / bmax) * 100}%"></i><small>${edge}${fN(c, 1)}</small></div>`; }).join('')}</div>`)}
-    ${card('Discipline', 'What breaking your rules costs', 'var(--violet)', `
-      <div class="row2"><div class="card mini" style="border-color:rgba(47,230,160,.25)"><div class="v ${tone(s.rKept)}">${fR(s.rKept)}</div><div class="l">Avg R · rules followed</div></div>
-      <div class="card mini" style="border-color:rgba(255,84,104,.25)"><div class="v ${tone(s.rBroke)}">${fR(s.rBroke)}</div><div class="l">Avg R · rules broken (${s.nBroke})</div></div></div>
-      <p class="empty" style="margin-top:12px">${s.nBroke ? `Broken-rule trades cost you <b class="dn mono">${fR(s.sumBroke)}</b> in total.` : 'No broken-rule trades in this range. Keep it that way.'}
-      ${confl && confl.closed ? `<br>Trades with at least ${Math.ceil(cfg.model.length / 2)} of your model’s confluences: <b class="mono ${tone(confl.avgR)}">${fR(confl.avgR)}</b> avg over ${confl.closed}.` : ''}</p>`)}
-  </div>
-  <div class="grid g3" style="margin-top:12px">
-    ${card('By setup', 'Total R · win % · count', 'var(--green)', hbars(rowsOf(group(closed, 'setup').sort((a, b) => b.totR - a.totR), k => 'trades?setup=' + encodeURIComponent(k)), { c: 'var(--green)' }))}
-    ${card('By session', 'ICT windows, New York time', 'var(--blue)', hbars(rowsOf(bySes, k => 'trades?session=' + encodeURIComponent(k)), { c: 'var(--blue)' }))}
-    ${card('By weekday', '', 'var(--violet)', hbars(rowsOf(byWd), { c: 'var(--violet)' }))}
-    ${card('By entry hour', 'Your local time', 'var(--amber)', hbars(rowsOf(byHour), { c: 'var(--amber)', empty: 'Add entry times to see this.' }))}
-    ${card('By grade', 'Is your A+ really A+?', 'var(--pink)', hbars(rowsOf(byGrade), { c: 'var(--pink)', empty: 'Grade your trades to see this.' }))}
-    ${card('Long vs short', '', 'var(--cyan)', hbars(rowsOf(byDir), { c: 'var(--cyan)' }))}
-  </div>
-  <div class="grid g3" style="margin-top:12px">
-    ${card('Model confluences', 'Avg R when present vs absent', 'var(--green)', model.length ? hbars(model.map(x => ({ k: x.k, val: x.a.avgR || 0,
-      right: `<span class="${tone(x.a.avgR)}">${fR(x.a.avgR)}</span> <span class="t3">vs ${fR(x.b.avgR)}</span> · ${x.n}`, tip: `${pct(x.a.win)} win with, ${pct(x.b.win)} without` })), { c: 'var(--green)' }) : '<p class="empty">Tick your model’s confluences on trades to see which ones matter.</p>')}
-    ${card('Mistakes', 'Total R on trades with each tag', 'var(--red)', hbars(mis.map(x => ({ k: x.k, val: Math.min(0, x.totR) || -0.001, right: `<span class="${tone(x.totR)}">${fR(x.totR, 1)}</span> · ${x.n}×`, go: 'trades?mistake=' + encodeURIComponent(x.k) })), { c: 'var(--red)', empty: 'No mistakes tagged. Honest tagging makes this the most useful card.' }))}
-    ${card('Emotions', 'Avg R by how you felt', 'var(--amber)', hbars(emo.map(x => ({ k: x.k, val: x.avgR || 0, right: `<span class="${tone(x.avgR)}">${fR(x.avgR)}</span> · ${x.n}` })), { c: 'var(--amber)', empty: 'Tag emotions on trades to see this.' }))}
-  </div>
-  ${card('Mood before the session', 'Average R on days you started in each mood', 'var(--violet)', `<div class="heat" style="margin-top:4px">${moodR.map(x => {
-    const a = x.avgR, col = a == null ? 'transparent' : a > 0 ? `rgba(47,230,160,${Math.min(0.35, 0.08 + a * 0.12)})` : `rgba(255,84,104,${Math.min(0.35, 0.08 - a * 0.12)})`;
-    return `<div style="background:${col}" data-tip="${x.closed} trades"><small>${MOODS[x.m - 1]}</small><span class="${tone(a)}">${fR(a, 1)}</span></div>`; }).join('')}</div>`).replace('class="card"', 'class="card" style="margin-top:12px"')}`;
+    ${mini(`Over ${cfg.maxRiskPct || 2}% risk`, cfg.account ? over : '—', over ? 'dn' : '', cfg.account ? 'Trades risking more than your max' : 'Set account size in your profile')}`)}
+  ${row('g2', card(cfg.unit === 'R' ? 'R distribution' : 'Result distribution', 'How often each result happens', 'var(--cyan)', distro(u.pts.map(p => p.v)))
+    + card('Discipline', 'What breaking your rules costs', 'var(--violet)', `<div class="vs"><div><small>Rules followed</small><b class="${tone(kept.avg)}">${fu(kept.avg)}</b><span>avg · ${kept.pts.length} trades</span></div>
+      <div><small>Rules broken</small><b class="${tone(broke.avg)}">${fu(broke.avg)}</b><span>avg · ${broke.pts.length} trades</span></div></div>
+      <p class="empty" style="margin-top:12px">${brokeTxt}${confl?.pts.length ? `<br>With at least ${nc} of your model’s ${cfg.model.length} confluences: <b class="mono ${tone(confl.avg)}">${fu(confl.avg)}</b> avg over ${confl.pts.length}.` : ''}</p>`))}
+  ${row('g2', card('Best trades', 'Your top results in this range', 'var(--green)', best.map(t => tradeItem(t)).join('') || '<p class="empty">No closed trades yet.</p>')
+    + card('Worst trades', 'Study these before your next session', 'var(--red)', worst.map(t => tradeItem(t)).join('') || '<p class="empty">Not enough closed trades yet.</p>'))}`;
+}
+
+// ---------- edge ----------
+const scoreC = v => (v >= 75 ? 'var(--green)' : v >= 60 ? 'var(--ac)' : v >= 45 ? 'var(--amber)' : 'var(--red)');
+// Plain-English read of each component, by its 0–1 value (thresholds match edgeScore's scaling).
+const EDGE_NOTE = {
+  Expectancy: [[0.8, 'You make clearly more than you lose per trade. This is the engine.'], [0.5, 'Positive but thin: fees or one sloppy week can flip it.'], [0, 'You lose a little per trade on average. Find what your winners share before adding size.']],
+  'Profit factor': [[0.75, 'Your winners pay for your losers twice over.'], [0.4, 'Healthy: gross wins comfortably beat gross losses.'], [0.25, 'Barely above break-even. Cut your weakest setup first.'], [0, 'Losses outweigh wins in total.']],
+  Consistency: [[0.6, 'Most of your trading days end green.'], [0.45, 'About half your days are green: fine when your winners are bigger.'], [0, 'Red days dominate. Check whether a few big days carry the curve.']],
+  Discipline: [[0.9, 'You follow your own rules.'], [0.75, 'Some slippage. The Mind tab shows what it costs.'], [0, 'Rules get broken often. That is the cheapest edge to win back.']],
+  'Risk control': [[0.7, 'Drawdowns stay shallow.'], [0.4, 'Moderate drawdowns: size so a 6R dip does not shake you.'], [0, 'Deep drawdowns. A daily loss limit or smaller size would help.']],
+};
+function edge(ts) {
+  const e = edgeScore(ts);
+  if (!e) return empty('Close a few trades to see your edge score.');
+  const c = scoreC(e.score), closed = ts.filter(isClosed);
+  const comp = e.parts.map(p => `<div><div class="kvl"><span>${p.k} <span class="t3">· ${Math.round(p.w * 100)}%</span></span><b>${esc(p.d)}</b></div>
+    <div class="pbar"><i style="width:${Math.round(p.v * 100)}%;--c:${scoreC(p.v * 100)}"></i></div><p class="empty" style="margin:5px 0 0;font-size:12px">${EDGE_NOTE[p.k].find(([x]) => p.v >= x)[1]}</p></div>`).join('');
+  // "Right now": how you have done in the session, weekday and hour you are in.
+  const hm = nowHM(), cs = sessionAt(today(), hm), cw = (new Date().getDay() + 6) % 7, ch = hm.slice(0, 2);
+  const slots = [[cs === 'Other' ? 'Outside the killzones' : `${cs} session`, t => ses(t) === cs], [`${WDL[cw]}s`, t => wdi(t) === cw],
+    [`${ch}:00–${String((+ch + 1) % 24).padStart(2, '0')}:00`, t => t.time?.slice(0, 2) === ch], [`${cs === 'Other' ? 'Off-hours' : cs} on ${WDL[cw]}s`, t => ses(t) === cs && wdi(t) === cw]]
+    .map(([k, f]) => { const xs = closed.filter(f); return { k, n: xs.length, s: stats(xs), u: statsU(xs, uv) }; });
+  const ref = slots[3].n >= 5 ? slots[3] : slots[0];
+  const say = ref.n < 5 ? ['amber', 'Not enough history in this window yet. Trade it small, or watch and learn.']
+    : ref.u.avg > 0 ? ['ok', `A good window for you so far: ${fu(ref.u.avg)} per trade over ${ref.n} trades (${ref.k}).`]
+      : ['', `A weak window for you so far: ${fu(ref.u.avg)} per trade over ${ref.n} trades (${ref.k}). Be picky or sit it out.`];
+  const sl = rowsOf(group(closed, t => `${ses(t)} · ${WD[wdi(t)]}`).filter(g => g.closed >= 3)).sort((a, b) => b.val - a.val);
+  return `<div class="card" style="--i:${ci++}"><div class="edge-s"><div class="gwrap">${gauge(e.score / 100, { c, w: 240, sw: 9 })}<div class="gv"><b style="color:${c}">${e.score}</b><small>edge score</small></div></div>
+    <div><p class="verdict" style="color:${c}">${e.verdict}</p><p class="empty" style="margin:0 0 14px">From ${e.n} closed trades, scored in R so position size does not skew it.</p>
+    ${e.conf < 1 ? `<div class="warn amber" style="margin:0 0 14px">${icon('alert', 16)}<span>Only ${e.n} closed trade${e.n === 1 ? '' : 's'}: the score leans toward 50 until you have 30. Read it as a hint.</span></div>` : ''}
+    <div class="comp">${comp}</div></div></div></div>
+  ${row('g2', card('Right now', `${hm} your time · ${cs === 'Other' ? 'no killzone open' : cs}`, 'var(--cyan)', `<div class="tblw"><table class="rtbl"><thead><tr><th>Window</th><th>Trades</th><th>Win</th><th>Avg</th><th>Total</th></tr></thead>
+      <tbody>${slots.map(x => `<tr><td>${esc(x.k)}</td><td>${x.n}</td><td>${pct(x.s.win)}</td><td class="${tone(x.u.avg)}">${fu(x.u.avg)}</td><td class="${tone(x.u.tot)}">${fu(x.u.tot)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="warn ${say[0]}">${icon(say[0] === 'ok' ? 'check' : 'alert', 16)}<span>${say[1]}</span></div>`)
+    + card('Best and worst windows', 'Session and weekday, 3+ trades', 'var(--violet)', `<div class="lbl" style="margin-bottom:6px">Best</div>${hbars(sl.filter(r => r.val > 0).slice(0, 4), { c: 'var(--green)', empty: 'No winning window with 3+ trades yet.' })}
+      <div class="lbl" style="margin:14px 0 6px">Worst</div>${hbars(sl.filter(r => r.val < 0).slice(-4).reverse(), { c: 'var(--red)', empty: 'No losing window with 3+ trades. Nice.' })}`))}`;
+}
+
+// ---------- mind ----------
+const HABITS = () => [
+  ['revenge', 'Revenge trades', 'A new trade within 45 minutes of a loss, or tagged as revenge', 'flame'],
+  ['tilt', 'Trading on tilt', 'Taken after two or more losses the same day', 'alert'],
+  ['fomo', 'FOMO entries', 'Tagged FOMO as a mistake or a feeling', 'bolt'],
+  ['over', 'Overtrading', cfg.maxTrades ? `Trade ${cfg.maxTrades + 1} or later in a day, or flagged over your limit` : 'Flagged over your daily trade limit', 'layers'],
+  ['hot', 'Hot-hand trades', 'Taken after three or more wins in a row', 'sparkle'],
+  ['offhours', 'Outside the killzones', 'Entered outside the four ICT sessions', 'clock'],
+  ['oversize', 'Oversized risk', cfg.account ? `Risked more than ${cfg.maxRiskPct || 2}% of your account` : 'Add your account size in your profile to check this', 'shield'],
+];
+function mind(ts) {
+  const closed = ts.filter(isClosed), h = habits(ts, hopt()), all = statsU(closed, uv), oneR = cfg.unit === 'R' ? 1 : Math.abs(all.avgLoss || all.avg || 1);
+  const hb = HABITS().map(([k, l, d, ic]) => { const set = new Set(h[k].ts); return { l, d, ic, n: h[k].n, u: statsU(h[k].ts, uv), rest: statsU(closed.filter(t => !set.has(t)), uv) }; })
+    .sort((a, b) => !a.n - !b.n || a.u.tot - b.u.tot);
+  const take = x => (!x.n ? 'None in this range.' : x.u.avg == null ? 'No closed results yet.'
+    : `Averages ${fu(x.u.avg)} against your normal ${fu(x.rest.avg)}${x.rest.avg != null && x.u.avg < x.rest.avg ? ': a leak.' : ': not a leak yet.'}`);
+  const leak = hb.find(x => x.n && x.u.tot < 0);
+  const bad = new Set([...(cfg.hurt || []), 'Tilted']), emo = group(closed.filter(t => t.emotions?.length), t => t.emotions);
+  const er = gs => gs.map(x => { const u = statsU(x.ts, uv); return { k: x.k, val: u.avg || 0, right: `<span class="${tone(u.avg)}">${fu(u.avg)}</span> · ${pct(x.win)} · ${x.closed}` }; }).sort((a, b) => b.val - a.val);
+  const hasBad = t => (t.emotions || []).some(e => bad.has(e)), wb = statsU(closed.filter(hasBad), uv), nb = statsU(closed.filter(t => !hasBad(t)), uv);
+  const wash = a => (a == null || Math.abs(a) < 1e-9 ? 'transparent' : `rgba(${a > 0 ? '47,230,160' : '255,84,104'},${Math.min(0.35, 0.08 + (Math.abs(a) / oneR) * 0.12).toFixed(2)})`);
+  const heat = (labels, key) => `<div class="heat">${labels.map(l => {
+    const xs = closed.filter(t => key(t) === l), u = statsU(xs, uv), dn = new Set(xs.map(t => t.date)).size;
+    return `<div style="background:${wash(u.avg)}" data-tip="${xs.length} trade${xs.length === 1 ? '' : 's'} on ${dn} day${dn === 1 ? '' : 's'} · ${pct(stats(xs).win)} win"><small>${esc(l)}</small><span class="${tone(u.avg)}">${fu(u.avg, 1)}</span></div>`;
+  }).join('')}</div>`;
+  const BK = [['1–4', 1, 4], ['5–6', 5, 6], ['7–8', 7, 8], ['9–10', 9, 10]];
+  const rt = `<table class="rtbl"><thead><tr><th>Rated</th>${BK.map(b => `<th>${b[0]}</th>`).join('')}</tr></thead><tbody>${[['Confidence', 'conf'], ['Focus', 'focus'], ['Setup quality', 'setupRating']].map(([l, k]) =>
+    `<tr><td>${l}</td>${BK.map(([, a, b]) => { const xs = closed.filter(t => t[k] >= a && t[k] <= b), u = statsU(xs, uv); return `<td class="${tone(u.avg)}" data-tip="${xs.length} trades · ${pct(stats(xs).win)} win">${xs.length ? fu(u.avg, 1) : '—'}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+  const ex = [['stop', 'Honoured the stop'], ['plan', 'Exited as planned']].map(([k, l]) => {
+    const y = statsU(closed.filter(t => t.exec?.[k] === true), uv), n = statsU(closed.filter(t => t.exec?.[k] === false), uv);
+    return `<div class="lbl" style="margin:16px 0 8px">${l}</div><div class="vs"><div><small>Yes</small><b class="${tone(y.avg)}">${fu(y.avg)}</b><span>avg · ${y.pts.length} trades</span></div><div><small>No</small><b class="${tone(n.avg)}">${fu(n.avg)}</b><span>avg · ${n.pts.length} trades</span></div></div>`;
+  }).join('');
+  return card('Habits that cost you', leak ? `Biggest leak: ${leak.l.toLowerCase()}, ${fu(leak.u.tot)} over ${leak.n} trades` : 'Spotted automatically from your trades', 'var(--red)', hb.map(x => `<div class="habit"><span class="li-ic ${!x.n ? '' : x.u.tot < 0 ? 'loss' : 'win'}">${icon(x.ic, 16)}</span>
+      <div><b>${x.l}</b><p>${esc(x.d)}. ${take(x)}</p></div><div class="li-r"><b class="${tone(x.u.tot)}">${x.n ? fu(x.u.tot) : '—'}</b><small>${x.n}×</small></div></div>`).join(''))
+    + row('g2', card('Helpful states', 'Average result when you felt…', 'var(--green)', hbars(er(emo.filter(x => !bad.has(x.k))), { c: 'var(--green)', empty: 'Tag how you felt on your trades to see this.' }))
+      + card('Harmful states', wb.pts.length ? `${fu(wb.avg)} avg with one of these, ${fu(nb.avg)} without` : 'Average result when you felt…', 'var(--red)', hbars(er(emo.filter(x => bad.has(x.k))), { c: 'var(--red)', empty: 'No harmful states tagged. Honest tags make this card useful.' })))
+    + row('g2', card('Readiness', 'Your pre-session rating vs that day’s trades', 'var(--violet)', heat(READY_W, readyOf) + '<div class="lbl" style="margin:16px 0 8px">Mood before the session</div>' + heat(MOODS, t => MOODS[S.days[t.date]?.before - 1]))
+      + card('Ratings and execution', 'Average result by how you rated the trade', 'var(--amber)', `<div class="tblw">${rt}</div>${ex}`));
+}
+
+// ---------- breakdowns ----------
+function breakdowns(ts) {
+  const closed = ts.filter(isClosed), q = k => v => `trades?${k}=${encodeURIComponent(v)}`;
+  const dur = t => { const m = minutesBetween(t.time, t.timeOut); return m == null ? null : DUR.find(([x]) => m < x)[1]; };
+  const model = cfg.model.map(m => { const yes = closed.filter(t => (t.model || []).includes(m)); return { k: m, n: yes.length, a: statsU(yes, uv), b: statsU(closed.filter(t => !(t.model || []).includes(m)), uv), w: stats(yes).win }; })
+    .filter(x => x.n).sort((x, y) => (y.a.avg ?? -1e9) - (x.a.avg ?? -1e9));
+  const cards = [
+    ['By session', 'ICT killzones, New York time', 'var(--blue)', rowsOf(byOrder(group(closed, ses), SESSIONS), q('session'))],
+    ['By setup', 'Total · win % · trades', 'var(--green)', best1st(rowsOf(group(closed.filter(t => t.setup), 'setup'), q('setup'))), 'Name your setups to see this.'],
+    ['By weekday', '', 'var(--violet)', rowsOf(byOrder(group(closed, t => WD[wdi(t)]), WD))],
+    ['By entry hour', 'Your local time', 'var(--amber)', rowsOf(group(closed.filter(t => t.time), t => t.time.slice(0, 2) + ':00').sort((a, b) => a.k.localeCompare(b.k))), 'Add entry times to see this.'],
+    ['By instrument', '', 'var(--cyan)', best1st(rowsOf(group(closed, 'instrument')))],
+    ['Long vs short', '', 'var(--pink)', rowsOf(group(closed.filter(dirOf), t => (dirOf(t) > 0 ? 'Long' : 'Short')))],
+    ['By grade', 'Is your A+ really A+?', 'var(--orange)', rowsOf(byOrder(group(closed.filter(t => t.grade), 'grade'), GRADES)), 'Grade your trades to see this.'],
+    ['By hold time', 'Entry to exit', 'var(--blue)', rowsOf(byOrder(group(closed.filter(dur), dur), DUR.map(d => d[1]))), 'Add exit times to see this.'],
+    ['Model confluences', 'Avg when present vs absent', 'var(--green)', model.map(x => ({ k: x.k, val: x.a.avg || 0, right: `<span class="${tone(x.a.avg)}">${fu(x.a.avg)}</span> <span class="t3">vs ${fu(x.b.avg)}</span> · ${x.n}`, tip: `${pct(x.w)} win with it` })), 'Tick your model’s confluences on trades to see which ones matter.'],
+    ['Mistakes', 'Total on trades with each tag', 'var(--red)', rowsOf(group(closed.filter(t => t.mistakes?.length), t => t.mistakes), q('mistake')).sort((a, b) => a.val - b.val), 'No mistakes tagged. Honest tagging makes this the most useful card.'],
+    ['Higher timeframe', 'Where you read the bias', 'var(--violet)', best1st(rowsOf(group(closed.filter(t => t.htf), 'htf'))), 'Set the HTF on your trades to see this.'],
+    ['Entry timeframe', '', 'var(--cyan)', best1st(rowsOf(group(closed.filter(t => t.ltf), 'ltf'))), 'Set the entry timeframe on your trades to see this.'],
+  ];
+  return `<div class="grid g3">${cards.map(([t, s, c, rows, e]) => card(t, s, c, hbars(rows, { c, empty: e }))).join('')}</div>`;
+}
+
+// ---------- report ----------
+function report(ts) {
+  const cl = ts.filter(isClosed);
+  const tr = (k, g) => { const u = statsU(g.ts, uv); return `<tr><td>${k}</td><td>${g.closed}</td><td>${pct(g.win)}</td><td>${pfS(g.pf)}</td><td class="${tone(u.tot)}">${fu(u.tot)}</td><td class="${tone(u.avg)}">${fu(u.avg)}</td><td>${fu(u.best)}</td><td>${fu(u.worst)}</td><td class="${u.maxDD < 0 ? 'dn' : ''}">${fu(u.maxDD)}</td></tr>`; };
+  const tbl = (title, len, lab) => card(title, '', 'var(--ac)', `<div class="tblw"><table class="rtbl"><thead><tr><th>${len === 7 ? 'Month' : 'Year'}</th><th>Trades</th><th>Win</th><th>PF</th><th>Total</th><th>Avg</th><th>Best</th><th>Worst</th><th>Max DD</th></tr></thead>
+    <tbody>${group(cl, t => t.date.slice(0, len)).sort((a, b) => b.k.localeCompare(a.k)).map(g => tr(lab(g.k), g)).join('')}</tbody><tfoot>${tr('Total', { ts: cl, ...stats(cl) })}</tfoot></table></div>`);
+  return `<div class="card" style="--i:${ci++}"><div class="card-h" style="margin:0;flex-wrap:wrap"><div><h3><span class="dotc" style="--c:var(--ac)"></span>Your report</h3><p>${cl.length} closed trades · totals in ${UNIT[cfg.unit]}</p></div>
+      <div class="ph-r"><button class="btn sm" data-sa="csv">${icon('download', 14)} CSV</button><button class="btn ac sm" data-sa="ai">${icon('sparkle', 14)} Ask AI</button></div></div>
+      <p class="empty" style="margin:12px 0 0">Ask AI copies your stats, habits and the last 30 days of journal to the clipboard as one prompt. Paste it into any AI chat to find the patterns that repeat. Nothing leaves this device unless you paste it.</p></div>
+    ${row('', tbl('By month', 7, k => parseYmd(k + '-01').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })))}
+    ${row('', tbl('By year', 4, k => k))}`;
+}
+function reportCSV(ts) {
+  const cl = ts.filter(isClosed), n = v => (typeof v === 'number' && Number.isFinite(v) ? +v.toFixed(2) : '');
+  const line = (k, g) => { const u = statsU(g.ts, uv); return [k, g.closed, g.win == null ? '' : n(g.win * 100), g.pf === Infinity ? 'inf' : n(g.pf), n(u.tot), n(u.avg), n(u.best), n(u.worst), n(u.maxDD)].join(','); };
+  const per = len => group(cl, t => t.date.slice(0, len)).sort((a, b) => b.k.localeCompare(a.k)).map(g => line(g.k, g));
+  const head = ['period', 'trades', 'win_pct', 'profit_factor', ...['total', 'avg', 'best', 'worst', 'max_drawdown'].map(c => `${c}_${cfg.unit}`)].join(',');
+  download(`terminal-report-${today()}.csv`, '﻿' + [head, ...per(7), ...per(4), line('all', { ts: cl, ...stats(cl) })].join('\n'), 'text/csv');
+}
+
+// ---------- Ask AI: one plain-text prompt on the clipboard; nothing is sent anywhere ----------
+const clip = (s, n = 300) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+function aiPrompt(ts) {
+  const cl = ts.filter(isClosed), s = stats(ts), e = edgeScore(ts), h = habits(ts, hopt());
+  const fmt = gs => gs.map(x => `${x.k} ${fR(x.totR, 1)} · ${pct(x.win)} · ${x.closed}`).join(' | ') || 'none';
+  const ends = gs => { gs.sort((a, b) => b.totR - a.totR); return gs.length > 7 ? [...gs.slice(0, 4), ...gs.slice(-3)] : gs; };
+  const avgs = gs => gs.sort((a, b) => b.avgR - a.avgR).map(x => `${x.k} ${fR(x.avgR)} · ${x.closed}`).join(' | ') || 'none';
+  const base = [
+    `I keep a trading journal. I trade ICT concepts (killzones, liquidity, fair value gaps) on ${[...new Set(ts.map(t => t.instrument).filter(Boolean))].join(', ') || 'futures'}. Times are my local time (${gmt()}); sessions are New York killzones.`,
+    '',
+    'Act as a blunt, specific trading-performance coach. Use only the data below.',
+    '1. Find the patterns that repeat, good and bad: time of day, weekday, setups, sessions, emotions, readiness, mistakes, rule breaks, and what I plan versus what I actually do.',
+    '2. Rank my 3 biggest leaks by cost in R, with the evidence.',
+    '3. Name the 3 strengths I should lean on.',
+    '4. Give me 3 concrete rules for next week that I can check off.',
+    '5. Ask me one question to journal about.',
+    'Cite numbers, and say so when a sample is too small to trust. Results are in R: profit or loss divided by the amount risked.',
+    '',
+    `== HEADLINE (${range === 'all' ? 'all time' : `last ${range} days`}, ${{ live: 'live trades', back: 'backtests', all: 'live and backtest' }[test]}${inst ? ', ' + inst : ''}) ==`,
+    `${s.n} trades (${s.closed} closed) on ${new Set(cl.map(t => t.date)).size} days`,
+    `Win rate ${pct(s.win)} (${s.w}W ${s.l}L ${s.be}BE) · profit factor ${pfS(s.pf)} · expectancy ${fR(s.avgR)} per trade`,
+    `Total ${fR(s.totR, 1)} · best ${fR(s.best)} · worst ${fR(s.worst)} · max drawdown ${fR(s.maxDD, 1)} · avg win ${fR(s.avgWin)} · avg loss ${fR(s.avgLoss)}`,
+    `Longest win run ${s.winStreak} · longest losing run ${s.lossStreak} · rules kept on ${pct(s.rules)} of trades; broken-rule trades total ${fR(s.sumBroke, 1)} over ${s.nBroke}`,
+    e ? `Edge score ${e.score}/100 (${e.verdict}): ${e.parts.map(p => `${p.k} ${p.d}`).join('; ')}` : 'Edge score: not enough closed trades',
+    '',
+    '== BREAKDOWNS (total R · win rate · closed trades) ==',
+    `Session: ${fmt(byOrder(group(cl, ses), SESSIONS))}`,
+    `Weekday: ${fmt(byOrder(group(cl, t => WD[wdi(t)]), WD))}`,
+    `Entry hour: ${fmt(group(cl.filter(t => t.time), t => t.time.slice(0, 2) + ':00').sort((a, b) => a.k.localeCompare(b.k)))}`,
+    `Setup: ${fmt(ends(group(cl.filter(t => t.setup), 'setup')))}`,
+    `Grade: ${fmt(byOrder(group(cl.filter(t => t.grade), 'grade'), GRADES))}`,
+    `Direction: ${fmt(group(cl.filter(dirOf), t => (dirOf(t) > 0 ? 'Long' : 'Short')))}`,
+    `Mistakes: ${fmt(group(cl.filter(t => t.mistakes?.length), t => t.mistakes).sort((a, b) => a.totR - b.totR))}`,
+    `Emotions (avg R · trades): ${avgs(group(cl.filter(t => t.emotions?.length), t => t.emotions))}`,
+    `Readiness (avg R · trades): ${avgs(group(cl, readyOf))}`,
+    '',
+    '== HABITS FOUND AUTOMATICALLY (count · total R · avg R vs the other trades) ==',
+    ...HABITS().map(([k, l, d]) => { const x = h[k], set = new Set(x.ts); return `${l} (${d}): ${x.n} · ${fR(x.r, 1)} · ${fR(x.avg)} vs ${fR(stats(cl.filter(t => !set.has(t))).avgR)}`; }),
+  ].join('\n');
+  // Newest days first until the ~12k character budget is used, then printed oldest first.
+  const from = addDays(today(), -29), out = [];
+  let room = 12000 - base.length - 120;
+  for (const d of [...new Set([...Object.keys(S.days), ...ts.map(t => t.date)])].filter(x => x >= from).sort().reverse()) {
+    const x = S.days[d] || {}, r = x.ready && Object.keys(x.ready).length ? readiness(x.ready) : null;
+    const kv = pairs => pairs.filter(p => p[1]).map(([k, v]) => `${k}: ${clip(v)}`).join(' · ');
+    const meta = [x.grade && 'day grade ' + x.grade, r != null && `readiness ${r.toFixed(1)} (${readyWord(r)})`].filter(Boolean).join(' · ');
+    const lines = [kv([['Bias', x.bias], ['DOL', x.dol], ['Intention', x.intention], ['Rule', x.rule], ['Avoid', x.avoid], ['News', x.news]]), kv([['Plan', x.plan]]),
+      kv([['Went well', x.well], ['Improve', x.improve], ['Lesson', x.lesson], ['Note', x.note]]),
+      ...ts.filter(t => t.date === d).sort(chrono).map(t => '- ' + [t.time, t.instrument, dirOf(t) > 0 ? 'long' : dirOf(t) < 0 ? 'short' : '', t.setup, ses(t), t.grade && 'grade ' + t.grade,
+        isClosed(t) ? fR(rOf(t)) : 'open', t.rules === false ? 'RULE BROKEN' : 'rules kept', t.mistakes?.length && 'mistakes: ' + t.mistakes.join(', '),
+        t.emotions?.length && 'felt: ' + t.emotions.join(', '), t.why && 'why: ' + clip(t.why, 200), t.notes && 'notes: ' + clip(t.notes, 250)].filter(Boolean).join(' · '))].filter(Boolean);
+    if (!lines.length) continue;
+    const block = [`### ${d} ${WD[(parseYmd(d).getDay() + 6) % 7]}${meta ? ' · ' + meta : ''}`, ...lines].join('\n');
+    if (block.length + 1 > room) break;
+    out.unshift(block); room -= block.length + 1;
+  }
+  return `${base}\n\n== JOURNAL, LAST 30 DAYS (oldest first) ==\n${out.join('\n') || '(nothing written in the last 30 days)'}\n== END ==`;
+}
+async function askAI(ts) {
+  const text = aiPrompt(ts);
+  const show = () => {
+    const { body } = sheet(`<div class="sheet-h"><b>Prompt for your AI</b><button class="btn sm" data-close>Close</button></div><div class="sheet-b">
+      <p class="empty" style="margin:0 0 10px">Paste this into any AI chat. Nothing is sent from here.</p><textarea class="inp" rows="20" readonly style="font:12px/1.5 var(--mono)">${esc(text)}</textarea></div>`);
+    $('textarea', body).select();
+  };
+  try { await navigator.clipboard.writeText(text); toast('Prompt copied. Paste it into your AI chat', { action: 'View', onAction: show }); }
+  catch { show(); } // no clipboard permission: let them copy it by hand
+}
+
+// ---------- page ----------
+const VIEWS = { overview, edge, mind, breakdowns, report };
+function draw(anim) {
+  const sb = $('#sb', root), ts = scope();
+  ci = 0; curve = null;
+  sb.className = anim ? 'glide' : '';
+  $('#ssub', root).textContent = `${ts.filter(isClosed).length} closed trades · results in ${UNIT[cfg.unit]}`;
+  sb.innerHTML = !S.trades.length ? empty('No trades yet. Log your first one and this page fills itself in.', true) : !ts.length ? empty('No trades match these filters.') : VIEWS[tab](ts);
+  const el = $('#curve', sb);
+  if (el && curve) mountCurve(el, curve, { fmt: v => fu(v) });
+}
+function paint(anim) {
+  const y = scrollY, insts = [...new Set(S.trades.map(t => t.instrument).filter(Boolean))].sort();
+  if (!insts.includes(inst)) inst = '';
+  root.innerHTML = `<div class="pg">
+    <header class="ph"><div><h1>Analytics</h1><p id="ssub"></p></div><div class="ph-r"><button class="av" data-act="profile" aria-label="Profile">${esc(initials(cfg.name))}</button></div></header>
+    <div class="tabs" role="tablist" aria-label="Analytics views">${TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}" data-go="stats/${k}">${l}</button>`).join('')}</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+      <div style="width:min(100%,330px)">${seg('range', [['all', 'All time'], ['90', '90D'], ['30', '30D'], ['7', '7D']], range, 'sm')}</div>
+      <div style="width:min(100%,270px)">${seg('test', [['live', 'Live'], ['back', 'Backtest'], ['all', 'Both']], test, 'sm')}</div>
+      ${insts.length > 1 ? `<div style="width:min(100%,320px)">${seg('inst', [['', 'All'], ...insts.map(i => [i, esc(i)])], inst, 'sm')}</div>` : ''}
+    </div><div id="sb"></div></div>`;
+  draw(anim);
+  if (!anim) scrollTo(0, y);
 }
 
 export default {
-  render(root) {
-    const insts = [...new Set(S.trades.map(t => t.instrument).filter(Boolean))];
-    root.innerHTML = `<div class="pg">
-      <header class="ph"><div><h1>Stats</h1><p>Everything is in R first, dollars second</p></div><button class="av" data-act="profile" aria-label="Profile">${esc(initials(cfg.name))}</button></header>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
-        <div style="width:min(100%,360px)">${seg('range', [['all', 'All time'], ['90', '90D'], ['30', '30D'], ['7', '7D']], range)}</div>
-        ${insts.length > 1 ? `<div style="width:min(100%,320px)">${seg('inst', [['', 'All'], ...insts.map(i => [i, esc(i)])], inst)}</div>` : ''}
-      </div>
-      <div id="sb"></div></div>`;
-    const draw = () => {
-      $('#sb', root).innerHTML = body();
-      const eq = equity(scope());
-      mountCurve($('#curve', root), eq.map(p => ({ cum: p.cum, dd: p.dd, label: `${dateLabel(p.t.date, { day: 'numeric', month: 'short' })} · ${p.t.setup || ''} ${fR(p.r)}` })));
-    };
-    draw();
-    root.oninput = e => { if (e.target.closest('[data-seg]')) { range = segVal(root, 'range') || 'all'; inst = segVal(root, 'inst'); draw(); } };
-    this._draw = draw;
+  render(el, p = {}) {
+    root = el; tab = TABS.some(t => t[0] === p.sub) ? p.sub : 'overview';
+    paint(true);
+    el.oninput = e => { if (!e.target.closest('[data-seg]')) return; range = segVal(el, 'range') || 'all'; test = segVal(el, 'test') || 'live'; inst = segVal(el, 'inst'); draw(false); };
+    el.onclick = e => { const b = e.target.closest('[data-sa]'); if (b) (b.dataset.sa === 'csv' ? reportCSV : askAI)(scope()); };
   },
-  refresh() { this._draw?.(); },
+  refresh() { if (!root) return; root.classList.add('quiet'); paint(false); }, // data changed: same tab, filters and scroll, no entrance animation
+  destroy() { root = null; },
 };

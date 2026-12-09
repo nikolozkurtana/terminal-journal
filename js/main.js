@@ -1,25 +1,36 @@
-// App shell: hash router, sidebar + dock, global actions, keyboard shortcuts, background sky.
-import { S, cfg, load, onChange, exportCSV } from './db.js';
-import { $, $$, esc, icon, initTips, initControls, syncLayers, closeLayer, closeAll, layerCount, topLayer, go, toast, today, initials } from './ui.js';
-import { hasPlan, hasReview } from './parts.js';
-import home from './home.js';
+// App shell: hash router, top bar + dock, edge drawers, units, privacy, global actions, keyboard shortcuts.
+import { S, cfg, saveCfg, load, onChange, exportCSV } from './db.js';
+import { readiness, readyWord, statsU, hasPlan, mondayOf } from './core.js';
+import { $, $$, esc, icon, initTips, initControls, syncLayers, closeLayer, closeAll, layerCount, topLayer, go, toast, today, initials, sheet, fu, uv, tone, countdown, elapsed } from './ui.js';
+import { clocks, tickClocks } from './parts.js';
+import { applyLooks, openLooks } from './looks.js';
+import { openMail, unread } from './mail.js';
+import markets, { cal, refreshCal, nextRed, evList } from './markets.js';
+import home, { customize } from './home.js';
+import session from './session.js';
 import journal, { openWeek } from './journal.js';
-import trades from './trades.js';
-import stats from './stats.js';
+import trades, { importCSV } from './trades.js';
+import analytics from './stats.js';
+import prop, { openCalc } from './prop.js';
+import study from './study.js';
 import map from './map.js';
 import { openTrade, tradeForm } from './trade.js';
 import { openNote } from './notes.js';
 import { openProfile, backup } from './profile.js';
 import { openPalette } from './palette.js';
+import { shareWeek } from './share.js';
 
-const PAGES = { home, journal, trades, stats, map };
-const NAV = [['home', 'Home', 'Home'], ['journal', 'Journal', 'Journal'], ['trades', 'Trades', 'Trades'], ['stats', 'Stats', 'Stats'], ['map', 'Notes map', 'Map']];
+const PAGES = { home, session, journal, trades, stats: analytics, markets, prop, study, map };
+export const NAV = [['home', 'Dashboard', 'home'], ['session', 'Start session', 'play'], ['journal', 'Journal', 'journal'], ['trades', 'My trades', 'trades'],
+  ['stats', 'Analytics', 'stats'], ['markets', 'Markets', 'globe'], ['prop', 'Prop desk', 'building'], ['study', 'Study room', 'book'], ['map', 'Notes map', 'map']];
 let cur = null;
 
 // ---------- router: #/page/sub?a=b ; every render gets a fresh container so page handlers never leak ----------
 function route(quiet = false) {
   const [path, qs = ''] = location.hash.replace(/^#\/?/, '').split('?');
-  const [p, sub] = path.split('/'), name = PAGES[p] ? p : 'home';
+  const [p, sub] = path.split('/');
+  if (p === 'journal' && sub === 'notes') return location.replace('#/study'); // notes moved to the Study room in v3
+  const name = Object.hasOwn(PAGES, p) ? p : 'home'; // not PAGES[p]: '#/constructor' would match the prototype
   cur?.page.destroy?.();
   const el = document.createElement('div');
   if (quiet) el.className = 'quiet';
@@ -43,25 +54,52 @@ async function nav(path) {
   if (location.hash === '#/' + path) route(); else go(path);
 }
 
+// ---------- units + privacy ----------
+function setUnit(u, cycle = false) {
+  if (u === '%' && !cfg.account) {
+    if (!cycle) return toast('Add your account size to see results in %', { action: 'Profile', onAction: openProfile });
+    u = 'R';
+  }
+  if (!['R', '$', '%'].includes(u) || u === cfg.unit) return;
+  cfg.unit = u; saveCfg(); updateShell(); route(true);
+}
+function setPriv(on) {
+  cfg.priv = on; saveCfg(); updateShell(); route(true);
+  toast(on ? 'Dollar amounts hidden' : 'Dollar amounts showing');
+}
+
 // ---------- actions: anything with data-act, plus the palette ----------
 function act(k, d = {}) {
-  if (k === 'new-trade') return tradeForm(null, { date: d.date });
-  if (k === 'new-note') return openNote(null, d.cat ? { cat: d.cat } : {});
-  if (k === 'trade') return openTrade(d.id);
-  if (k === 'note') return openNote(d.id);
-  if (k === 'week') return openWeek(d.week);
-  if (k === 'profile') return openProfile();
-  if (k === 'palette') return topLayer()?.el.classList.contains('pal-l') ? closeLayer() : openPalette(act);
-  if (k === 'day') return nav('journal/' + (d.date || today()));
-  if (k === 'go') return nav(d.path);
-  if (k === 'backup') return backup();
-  if (k === 'csv') return exportCSV();
+  switch (k) {
+    case 'new-trade': return tradeForm(null, { date: d.date });
+    case 'new-note': return openNote(null, d.cat ? { cat: d.cat } : {});
+    case 'trade': return openTrade(d.id);
+    case 'note': return openNote(d.id);
+    case 'week': return openWeek(d.week || mondayOf(today()));
+    case 'profile': return openProfile();
+    case 'palette': return topLayer()?.el.classList.contains('pal-l') ? closeLayer() : openPalette(act);
+    case 'day': return nav('journal/' + (d.date || today()));
+    case 'go': return nav(d.path);
+    case 'backup': return backup();
+    case 'csv': return exportCSV();
+    case 'looks': return openLooks();
+    case 'mail': return openMail(act);
+    case 'priv': return setPriv(!cfg.priv);
+    case 'unit': return setUnit(d.u);
+    case 'more': return openMore();
+    case 'drawer-l': return todayDrawer();
+    case 'drawer-r': return marketDrawer();
+    case 'calc': return openCalc();
+    case 'import': return importCSV();
+    case 'customize': return nav('home').then(customize);
+    case 'share-week': return shareWeek(d.week || mondayOf(today()));
+  }
 }
 document.addEventListener('click', e => {
   const c = e.target.closest('[data-close]'), g = e.target.closest('[data-go]'), a = e.target.closest('[data-act]');
   if (c) { e.preventDefault(); closeLayer(); }
   else if (g) { e.preventDefault(); nav(g.dataset.go); }
-  else if (a) { e.preventDefault(); act(a.dataset.act, a.dataset); }
+  else if (a) { e.preventDefault(); (a.closest('.more-l') ? closeLayer() : Promise.resolve()).then(() => act(a.dataset.act, a.dataset)); }
 });
 document.addEventListener('keydown', e => {
   const k = e.key, typing = e.target.closest?.('input,textarea,select,[contenteditable]');
@@ -70,54 +108,89 @@ document.addEventListener('keydown', e => {
   if (typing || e.ctrlKey || e.metaKey || e.altKey || layerCount()) return;
   if (k === '/') { e.preventDefault(); act('palette'); }
   else if (k === 'n' || k === 'N') { e.preventDefault(); act('new-trade'); }
-  else if (k >= '1' && k <= '5') nav(NAV[k - 1][0]);
+  else if (k === 'u' || k === 'U') setUnit({ R: '$', $: '%', '%': 'R' }[cfg.unit] || 'R', true);
+  else if (k === 'p' || k === 'P') setPriv(!cfg.priv);
+  else if (k >= '1' && k <= '9') nav(NAV[k - 1][0]);
 });
 
 // ---------- shell ----------
 function buildShell() {
-  $('#side').innerHTML = `<button class="side-me" data-act="profile"><span class="av" id="sav"></span><span style="min-width:0"><b id="snm"></b><small>Profile &amp; settings</small></span></button>
-    <button class="side-search" data-act="palette">${icon('search', 15)}<span>Search</span><kbd>Ctrl K</kbd></button>
-    <div class="side-l">Workspace</div>
-    ${NAV.map(([p, l], i) => `<a class="side-i" href="#/${p}" data-p="${p}">${icon(p, 17)}${l}<kbd>${i + 1}</kbd></a>`).join('')}
-    <div class="side-l">Create</div>
-    <button class="side-i" data-act="new-trade">${icon('plus', 17)}New trade<kbd>N</kbd></button>
-    <button class="side-i" data-act="day">${icon('sun', 17)}Today’s journal</button>
-    <button class="side-i" data-act="new-note">${icon('note', 17)}New note</button>
-    <a class="side-legend" href="#/map" id="sleg" aria-label="Notes map"></a>`;
-  $('#dock').innerHTML = NAV.map(([p, , s]) => `<a href="#/${p}" data-p="${p}">${icon(p, 20)}<span>${s}</span></a>`).join('')
-    + `<button class="dock-add" data-act="new-trade" aria-label="New trade">${icon('plus', 22, 2.2)}</button>`;
+  $('#top').innerHTML = `<a class="logo" href="#/home" aria-label="Terminal dashboard"><span class="acc">${icon('logo', 24, 1.7)}</span>Terminal</a>
+    <nav class="top-nav" aria-label="Pages">${NAV.map(([p, l, ic], i) => `<a href="#/${p}" data-p="${p}" data-tip="${l} · ${i + 1}" aria-label="${l}">${icon(ic, 18)}</a>`).join('')}</nav>
+    <div class="top-r"><button class="ib" data-act="palette" data-tip="Search · Ctrl K" aria-label="Search">${icon('search', 18)}</button>
+      <button class="ib" id="tpv" data-act="priv" aria-label="Hide or show dollar amounts"></button>
+      <button class="ib" data-act="looks" data-tip="Looks" aria-label="Looks">${icon('palette', 18)}</button>
+      <button class="btn ac sm" data-act="new-trade" style="margin:0 6px">${icon('plus', 15, 2.2)} Log trade</button>
+      <button class="av" id="tav" data-act="profile" aria-label="Profile and settings"></button></div>`;
+  const dk = (p, l, ic) => `<a href="#/${p}" data-p="${p}">${icon(ic, 20)}<span>${l}</span></a>`;
+  $('#dock').innerHTML = dk('home', 'Home', 'home') + dk('journal', 'Journal', 'journal') + `<button class="dock-add" data-act="new-trade" aria-label="Log trade">${icon('plus', 22, 2.2)}</button>`
+    + dk('trades', 'Trades', 'trades') + `<button class="dk" data-act="more" aria-label="More">${icon('more', 20)}<span>More</span><span class="badge" id="dmb"></span></button>`;
+  $('#cnl').innerHTML = `<div class="units" role="radiogroup" aria-label="Show results in">${['R', '$', '%'].map(u =>
+    `<button data-act="unit" data-u="${u}" role="radio" data-tip="${{ R: 'R multiples', $: 'Dollars', '%': '% of account' }[u]} · U">${u}</button>`).join('')}</div>`;
+  $('#cnr').innerHTML = `<button class="mailb" data-act="mail">${icon('mail', 15)}Mailbox<span class="badge" id="mbb"></span></button>`;
+  $('#edl').innerHTML = '<i></i>SESSION';
+  $('#edr').innerHTML = '<i></i>MARKET<span class="rf" id="erf"></span>';
 }
 function updateShell() {
-  $('#sav').textContent = initials(cfg.name);
-  $('#snm').textContent = cfg.name || 'Your journal';
-  const days = Object.values(S.days), notes = S.notes.filter(n => n.kind !== 'week');
-  const rows = [['Trades', '#fff', S.trades.length], ['Plans', 'var(--blue)', days.filter(hasPlan).length], ['Reviews', 'var(--violet)', days.filter(hasReview).length],
-    ['Lessons', 'var(--amber)', days.filter(d => d.lesson).length], ['Notes', 'var(--pink)', notes.length], ['Weekly reviews', 'var(--cyan)', S.notes.length - notes.length]];
-  $('#sleg').innerHTML = `<div class="lbl" style="margin-bottom:8px">On your map</div>${rows.map(([l, c, n]) => `<div class="row"><span><span class="dotc" style="--c:${c}"></span>${l}</span><span>${n}</span></div>`).join('')}`;
+  $('#tav').textContent = initials(cfg.name);
+  const pv = $('#tpv');
+  pv.innerHTML = icon(cfg.priv ? 'eyeoff' : 'eye', 18); pv.classList.toggle('on', cfg.priv);
+  pv.dataset.tip = cfg.priv ? 'Show dollar amounts · P' : 'Hide dollar amounts · P';
+  $$('#cnl .units button').forEach(b => { b.classList.toggle('on', b.dataset.u === cfg.unit); b.setAttribute('aria-checked', b.dataset.u === cfg.unit); });
+  const n = unread() || '';
+  $('#mbb').textContent = n; $('#dmb').textContent = n;
+  const d = S.days[today()], live = !!(d?.live && !d.ended);
+  $('#top [data-p="session"]').classList.toggle('live', live);
+  $('#edl').classList.toggle('live', live);
+  $('#livep').style.display = live ? '' : 'none';
+  tick();
+}
+function tick() {
+  const d = S.days[today()];
+  if (d?.live && !d.ended) $('#livep').innerHTML = `<i></i>LIVE ${elapsed(Date.now() - d.live)}`;
+  const rf = nextRed(), ms = rf ? rf.at - Date.now() : 0;
+  $('#erf').textContent = rf && ms < 12 * 36e5 ? '· ' + countdown(ms).split(' ')[0] : '';
+  $('#edr').dataset.tip = rf ? `Next red folder: ${rf.country} ${rf.title}\nin ${countdown(ms)}` : 'Clocks and the calendar';
 }
 
-// A still starfield behind every page except the map (which draws its own sky).
-function sky() {
-  const c = $('#sky'), dpr = Math.min(2, devicePixelRatio || 1), w = innerWidth, h = innerHeight;
-  c.width = w * dpr; c.height = h * dpr;
-  const g = c.getContext('2d');
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  let s = 11;
-  const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  for (let i = 0, n = (w * h) / 2400; i < n; i++) {
-    const z = r() < 0.03 ? 1.5 : 0.8;
-    g.fillStyle = `rgba(235,235,255,${(r() ** 3 * 0.55 + 0.04).toFixed(3)})`; g.fillRect(r() * w, r() * h, z, z);
-  }
-  const grd = g.createRadialGradient(w * 0.82, -h * 0.15, 0, w * 0.82, -h * 0.15, Math.max(w, h) * 0.75);
-  grd.addColorStop(0, 'rgba(150,140,190,.09)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = grd; g.fillRect(0, 0, w, h);
+// ---------- drawers ----------
+function todayDrawer() {
+  const d = S.days[today()] || {}, r = readiness(d.ready), live = d.live && !d.ended, ts = S.trades.filter(t => t.date === today() && t.test !== 'back'), u = statsU(ts, uv);
+  const row = (k, v, last) => `<div class="kvl" style="padding:8px 0;${last ? '' : 'border-bottom:1px solid var(--b1)'}"><span>${k}</span><b style="max-width:64%;text-align:right;white-space:normal">${v}</b></div>`;
+  const plan = [['Bias', d.bias], ['Draw on liquidity', d.dol], ['Intention', d.intention], ['Rule', d.rule], ['Avoid', d.avoid], ['News', d.news], ['Levels', d.levels]].filter(x => x[1]);
+  sheet(`<div class="sheet-h"><b>Today’s session</b><button class="btn sm" data-close>Close</button></div><div class="sheet-b">
+    <div class="rank" style="margin:4px 0 18px"><span class="rank-ic" style="font:700 17px var(--mono)">${r == null ? '—' : r.toFixed(1)}</span>
+      <div><b style="font-size:16px">${live ? 'Session is live' : d.ended ? 'Session finished' : 'Not started yet'}</b><div class="t3" style="font-size:12.5px">${readyWord(r)}${live ? ' · ' + elapsed(Date.now() - d.live) : ''}</div></div></div>
+    ${hasPlan(d) && plan.length ? plan.map(([k, v]) => row(k, esc(v))).join('') : '<p class="empty">No plan for today yet. Two minutes now saves a bad trade later.</p>'}
+    ${row('Checklist', `${(d.routine || []).length}/${cfg.routine.length}`)}${row('Today', ts.length ? `<span class="${tone(u.tot)}">${fu(u.tot)}</span> · ${ts.length} trade${ts.length > 1 ? 's' : ''}` : 'No trades', true)}
+    <div style="display:flex;gap:8px;margin-top:18px"><button class="btn ac" data-go="session">${icon('play', 14)} ${live ? 'Open session' : 'Start session'}</button><button class="btn" data-go="journal/${today()}">Journal</button></div></div>`, { cls: 'left narrow' });
+}
+function marketDrawer() {
+  const now = Date.now(), ev = cal().filter(e => e.impact === 'High' && e.at > now - 36e5).sort((a, b) => a.at - b.at).slice(0, 10);
+  const { L, body } = sheet(`<div class="sheet-h"><b>Markets now</b><button class="btn sm" data-close>Close</button></div><div class="sheet-b">${clocks()}
+    <div class="lbl" style="margin:22px 0 2px">High impact, coming up</div>
+    ${ev.length ? evList(ev) : '<p class="empty">No calendar yet. It loads from the hourly mirror when you are online.</p>'}
+    <button class="btn wide" style="margin-top:16px" data-go="markets">${icon('globe', 15)} Open Markets</button></div>`, { cls: 'narrow' });
+  const iv = setInterval(() => tickClocks(body), 1000);
+  L.onClose = () => clearInterval(iv);
+}
+function openMore() {
+  const n = unread();
+  const items = NAV.map(([p, l, ic]) => `<a href="#/${p}" data-go="${p}"><span class="li-ic ${cur?.name === p ? 'acc' : ''}">${icon(ic, 16)}</span>${l}</a>`).join('')
+    + [['palette', 'Search', 'search'], ['mail', 'Mailbox', 'mail'], ['looks', 'Looks', 'palette'], ['calc', 'Risk calculator', 'calc'], ['drawer-r', 'Clocks & news', 'clock'], ['profile', 'Profile', 'user']]
+      .map(([a, l, ic]) => `<button data-act="${a}"><span class="li-ic">${icon(ic, 16)}</span><span>${l}${a === 'mail' && n ? ` <span class="badge" style="display:inline-block">${n}</span>` : ''}</span></button>`).join('');
+  sheet(`<div class="sheet-h"><b>Everything</b><button class="btn sm" data-close>Close</button></div><div class="sheet-b">
+    <div class="more">${items}</div>
+    <div class="lbl" style="margin:22px 0 8px">Show results in</div>
+    <div style="display:flex;gap:8px;align-items:center"><div class="units">${['R', '$', '%'].map(u => `<button data-act="unit" data-u="${u}" class="${cfg.unit === u ? 'on' : ''}">${u}</button>`).join('')}</div>
+      <button class="btn sm" data-act="priv">${icon(cfg.priv ? 'eyeoff' : 'eye', 14)} ${cfg.priv ? 'Show $' : 'Hide $'}</button></div></div>`, { cls: 'more-l' });
 }
 
 // ---------- start ----------
 (async () => {
   if (history.state?.layer) history.replaceState(null, ''); // a reload while a sheet was open
-  initTips(); initControls(); buildShell(); sky();
-  let rs; addEventListener('resize', () => { cancelAnimationFrame(rs); rs = requestAnimationFrame(sky); });
+  if (cfg.unit === '%' && !cfg.account) cfg.unit = 'R';
+  applyLooks(); initTips(); initControls(); buildShell();
   addEventListener('popstate', syncLayers);
   try { await load(); }
   catch (e) { $('#page').innerHTML = `<div class="pg"><div class="card"><h3 style="margin:0 0 6px">Could not open your journal</h3><p class="empty">${esc(e.message)}</p></div></div>`; return; }
@@ -127,8 +200,12 @@ function sky() {
   route();
   addEventListener('hashchange', () => route());
   onChange(refresh);
-  addEventListener('cfg', refresh); // profile closed
+  addEventListener('cfg', () => { updateShell(); route(true); }); // profile, looks or dashboard layout changed
+  addEventListener('cal', refresh);
+  addEventListener('mail', updateShell);
   if (shortcut) tradeForm();
+  refreshCal(); setInterval(refreshCal, 20 * 6e4);
+  setInterval(tick, 1000);
   navigator.serviceWorker?.register('sw.js').catch(() => {});
   if (matchMedia('(display-mode: standalone)').matches) navigator.storage?.persist?.();
   // The journal only lives on this device: nudge (at most every 3 days) when there is something to lose.

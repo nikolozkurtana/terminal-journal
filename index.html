@@ -16,10 +16,16 @@
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
+<div id="bgimg" aria-hidden="true"></div>
 <canvas id="sky" aria-hidden="true"></canvas>
-<aside class="side" id="side" aria-label="Sidebar"></aside>
+<header class="top" id="top"></header>
 <main id="page"></main>
 <nav class="dock" id="dock" aria-label="Main"></nav>
+<div class="corner l" id="cnl"></div>
+<div class="corner r" id="cnr"></div>
+<button class="edge l" id="edl" data-act="drawer-l" aria-label="Today’s session"></button>
+<button class="edge r" id="edr" data-act="drawer-r" aria-label="Markets now"></button>
+<a class="live-pill" id="livep" href="#/session" style="display:none"></a>
 <div id="layers"></div>
 <div id="toasts" aria-live="polite"></div>
 <div id="tip" role="tooltip"></div>

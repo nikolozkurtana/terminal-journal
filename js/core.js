@@ -133,3 +133,206 @@ export function sessionAt(date, time) {
 
 // ---------- notes ----------
 export const linksIn = text => [...String(text || '').matchAll(/\[\[([^\]\n]{1,80})\]\]/g)].map(m => m[1].trim().toLowerCase());
+export const hasPlan = d => !!(d && (d.bias || d.dol || d.levels || d.news || d.plan || d.rule || d.avoid || d.intention || d.routine?.length));
+export const hasReview = d => !!(d && (d.well || d.improve || d.lesson || d.note || d.grade));
+
+// ---------- any-unit series: f(t) → number (R, $ or %) ----------
+export function statsU(ts, f) {
+  const c = ts.filter(t => isClosed(t) && f(t) != null).sort(chrono), v = c.map(f);
+  let cum = 0, peak = 0, low = 0, dd = 0;
+  const pts = c.map((t, i) => { cum += v[i]; peak = Math.max(peak, cum); low = Math.min(low, cum); dd = Math.min(dd, cum - peak); return { t, v: v[i], cum, dd: cum - peak }; });
+  const w = v.filter((x, i) => outcome(rOf(c[i])) === 'win'), l = v.filter((x, i) => outcome(rOf(c[i])) === 'loss');
+  return { pts, tot: cum, avg: avg(v), avgWin: avg(w), avgLoss: avg(l), peak, low, maxDD: dd, under: pts.length ? cum - peak : 0, best: v.length ? Math.max(...v) : null, worst: v.length ? Math.min(...v) : null };
+}
+
+// ---------- time zones ----------
+const DTF = new Map();
+const fmtIn = tz => DTF.get(tz) || DTF.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', weekday: 'short' })).get(tz);
+export function partsIn(d, tz) { const p = {}; fmtIn(tz).formatToParts(d).forEach(x => (p[x.type] = x.type === 'weekday' ? x.value : +x.value)); p.hour %= 24; return p; }
+const offMin = (d, tz) => { const p = partsIn(d, tz); return (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(d.getTime() / 6e4) * 6e4) / 6e4; };
+// The instant a wall-clock time happens in a zone (DST-safe).
+export function wallTime(day, hm, tz) {
+  const [y, m, d] = day.split('-').map(Number), [h, mi] = hm.split(':').map(Number), g = Date.UTC(y, m - 1, d, h, mi);
+  const t = g - offMin(new Date(g), tz) * 6e4;
+  return new Date(g - offMin(new Date(t), tz) * 6e4);
+}
+export const MARKETS = [
+  { k: 'Asia', city: 'Tokyo', tz: 'Asia/Tokyo', open: '09:00', close: '18:00', c: 'var(--amber)' },
+  { k: 'London', city: 'London', tz: 'Europe/London', open: '08:00', close: '17:00', c: 'var(--cyan)' },
+  { k: 'New York', city: 'New York', tz: 'America/New_York', open: '08:00', close: '17:00', c: 'var(--green)' },
+];
+// ICT killzones in New York time, matching sessionAt.
+export const KILLZONES = [['Asia', '20:00', '00:00'], ['London', '02:00', '05:00'], ['NY AM', '07:00', '11:00'], ['NY PM', '13:30', '16:00']];
+// [from, to] instants of a daily window (wall times in tz) that overlap [a, b).
+export function windowsIn(a, b, tz, open, close) {
+  const out = [], day = ymd(new Date(a.getTime() - 2 * 864e5));
+  for (let i = 0; i < 5; i++) {
+    const d = addDays(day, i), f = wallTime(d, open, tz), t = wallTime(close <= open ? addDays(d, 1) : d, close, tz);
+    if (t > a && f < b) out.push([new Date(Math.max(f, a)), new Date(Math.min(t, b))]);
+  }
+  return out;
+}
+export const isOpen = (m, now = new Date()) => { const p = partsIn(now, m.tz); if (p.weekday === 'Sat' || p.weekday === 'Sun') return false; const x = p.hour * 60 + p.minute, [o, c] = [m.open, m.close].map(s => +s.slice(0, 2) * 60 + +s.slice(3)); return x >= o && x < c; };
+
+// ---------- readiness: six 1–10 ratings, unrated counts as 5 ----------
+export const READY = ['Sleep', 'Energy', 'Focus', 'Calm', 'Confidence', 'Discipline'];
+export const readiness = r => (r ? READY.reduce((s, k) => s + (r[k] || 5), 0) / READY.length : null);
+export const readyWord = v => (v == null ? 'Not rated' : v >= 8 ? 'Prime' : v >= 6.5 ? 'Ready' : v >= 5 ? 'Needs work' : 'Sit out');
+
+// ---------- streaks ----------
+// Consecutive days up to `end` (inclusive, or from the day before if `end` is missing) that are in the set.
+export function dayStreak(set, end) {
+  let d = set.has(end) ? end : addDays(end, -1), n = 0;
+  while (set.has(d)) { n++; d = addDays(d, -1); }
+  return n;
+}
+
+// ---------- XP, ranks, achievements ----------
+export const RANKS = [['Stardust', 0], ['Comet', 150], ['Satellite', 400], ['Moon', 900], ['Planet', 1800], ['Star', 3200], ['Pulsar', 5200], ['Quasar', 8000], ['Singularity', 12000]];
+const ACH = [
+  ['first', 'First light', 'Log your first trade', c => c.n >= 1], ['ten', 'Ten down', 'Log 10 trades', c => c.n >= 10],
+  ['fifty', 'Half century', 'Log 50 trades', c => c.n >= 50], ['hundred', 'Centurion', 'Log 100 trades', c => c.n >= 100],
+  ['plan7', 'Mapmaker', 'Write 7 day plans', c => c.plans >= 7], ['review7', 'Mirror', 'Write 7 day reviews', c => c.reviews >= 7],
+  ['week1', 'Sunday ritual', 'Finish a weekly review', c => c.weeks >= 1], ['week4', 'Four Sundays', 'Finish 4 weekly reviews', c => c.weeks >= 4],
+  ['clean10', 'Clean ten', '10 trades in a row with your rules kept', c => c.clean >= 10], ['green', 'Green week', 'A week in profit with 3+ trades', c => c.greenWeek],
+  ['runner', 'Runner', 'Close a 3R+ winner', c => c.best >= 3], ['comeback', 'Comeback', 'A green day right after a red one', c => c.comeback],
+  ['stops', 'Stop respecter', 'Honour your stop on 10 trades', c => c.stops >= 10], ['ready', 'Pre-flight', 'Rate your readiness on 5 days', c => c.rated >= 5],
+  ['sniper', 'Sniper', 'Take 5 A+ trades', c => c.aplus >= 5], ['lab', 'Lab rat', 'Log 10 backtest trades', c => c.back >= 10],
+  ['notes10', 'Librarian', 'Write 10 notes', c => c.notes >= 10], ['links', 'Constellation', 'Link notes together 3 times', c => c.links >= 3],
+  ['streak5', 'Five in a row', 'Journal 5 days in a row', c => c.streak >= 5], ['study', 'Deep work', 'Study for 5 hours', c => c.study >= 300],
+];
+const chronoAll = ts => ts.slice().sort(chrono);
+export function progress({ trades, days, notes, study = 0 }) {
+  const ds = Object.values(days), wk = notes.filter(n => n.kind === 'week'), ns = notes.filter(n => n.kind !== 'week');
+  const plans = ds.filter(hasPlan).length, reviews = ds.filter(hasReview).length, rated = ds.filter(d => d.ready && Object.keys(d.ready).length).length;
+  const links = ns.reduce((s, n) => s + linksIn(n.body).length, 0);
+  const xp = trades.reduce((s, t) => s + 10 + (t.imgIds?.length ? 3 : 0) + (t.notes ? 2 : 0) + (t.rules !== false ? 3 : 0), 0)
+    + plans * 8 + reviews * 8 + rated * 5 + wk.length * 20 + ns.length * 5 + Math.floor(study / 5);
+  let ri = 0;
+  while (ri < RANKS.length - 1 && xp >= RANKS[ri + 1][1]) ri++;
+  const [name, from] = RANKS[ri], next = RANKS[ri + 1];
+  const c = chronoAll(trades);
+  let clean = 0, run = 0;
+  for (const t of c) { run = t.rules !== false ? run + 1 : 0; clean = Math.max(clean, run); }
+  const byDay = new Map();
+  for (const t of c) if (isClosed(t)) byDay.set(t.date, (byDay.get(t.date) || 0) + rOf(t));
+  const dv = [...byDay].sort((a, b) => a[0].localeCompare(b[0]));
+  const weeks = new Map();
+  for (const t of c) { const m = mondayOf(t.date), w = weeks.get(m) || { n: 0, r: 0 }; w.n++; w.r += rOf(t) ?? 0; weeks.set(m, w); }
+  const active = new Set([...trades.map(t => t.date), ...ds.filter(d => hasPlan(d) || hasReview(d)).map(d => d.date)]);
+  let streak = 0;
+  for (const d of active) if (!active.has(addDays(d, 1))) streak = Math.max(streak, dayStreak(active, d));
+  const f = {
+    n: trades.length, plans, reviews, rated, weeks: wk.length, notes: ns.length, links, clean, streak, study,
+    comeback: dv.some(([, v], i) => i && v > 0.05 && dv[i - 1][1] < -0.05),
+    greenWeek: [...weeks.values()].some(w => w.n >= 3 && w.r > 0), best: Math.max(0, ...c.map(t => rOf(t) ?? 0)),
+    stops: trades.filter(t => t.exec?.stop === true).length, aplus: trades.filter(t => t.grade === 'A+').length, back: trades.filter(t => t.test === 'back').length,
+  };
+  return { xp, rank: name, ri, next: next?.[0] || null, pct: next ? (xp - from) / (next[1] - from) : 1, toNext: next ? next[1] - xp : 0,
+    ach: ACH.map(([id, nm, desc, test]) => ({ id, name: nm, desc, on: !!test(f) })) };
+}
+
+// ---------- habits: patterns that cost money ----------
+const at = t => new Date(`${t.date}T${t.time || '12:00'}`).getTime();
+const endAt = t => (t.timeOut ? new Date(`${t.date}T${t.timeOut}`).getTime() : at(t));
+export function habits(ts, { maxTrades = 0, maxRiskPct = 0, account = 0 } = {}) {
+  const c = chronoAll(ts), H = { revenge: [], tilt: [], fomo: [], over: [], hot: [], offhours: [], oversize: [] };
+  const perDay = new Map();
+  c.forEach((t, i) => {
+    const prev = c[i - 1], sameDay = prev && prev.date === t.date, n = (perDay.get(t.date) || 0) + 1;
+    perDay.set(t.date, n);
+    const pr = prev && rOf(prev);
+    if ((sameDay && pr != null && pr < -0.05 && at(t) - endAt(prev) <= 45 * 6e4) || t.exec?.revenge || (t.mistakes || []).includes('Revenge trade')) H.revenge.push(t);
+    let losses = 0;
+    for (let j = i - 1; j >= 0 && c[j].date === t.date && (rOf(c[j]) ?? 0) < -0.05; j--) losses++;
+    if (losses >= 2) H.tilt.push(t);
+    let wins = 0;
+    for (let j = i - 1; j >= 0 && (rOf(c[j]) ?? 0) > 0.05; j--) wins++;
+    if (wins >= 3) H.hot.push(t);
+    if ((t.mistakes || []).includes('FOMO') || (t.emotions || []).includes('FOMO')) H.fomo.push(t);
+    if ((maxTrades && n > maxTrades) || t.exec?.limit) H.over.push(t);
+    if (t.session === 'Other') H.offhours.push(t);
+    const rk = riskOf(t);
+    if (account && maxRiskPct && rk && rk / account > maxRiskPct / 100) H.oversize.push(t);
+  });
+  const sumR = a => a.reduce((s, t) => s + (rOf(t) ?? 0), 0), sumU = a => a.reduce((s, t) => s + (usdOf(t) ?? 0), 0);
+  return Object.fromEntries(Object.entries(H).map(([k, a]) => [k, { n: a.length, r: sumR(a), usd: sumU(a), avg: a.length ? sumR(a) / a.length : null, ts: a }]));
+}
+
+// ---------- edge score 0–100 ----------
+const clamp01 = v => Math.max(0, Math.min(1, v));
+export function edgeScore(ts) {
+  const s = stats(ts);
+  if (!s.closed) return null;
+  const days = new Map();
+  for (const t of ts) if (isClosed(t)) days.set(t.date, (days.get(t.date) || 0) + rOf(t));
+  const green = [...days.values()].filter(v => v > 0.05).length / days.size;
+  const parts = [
+    ['Expectancy', 0.35, clamp01(s.avgR + 0.5), `${s.avgR >= 0 ? '+' : ''}${s.avgR.toFixed(2)}R per trade`],
+    ['Profit factor', 0.2, clamp01(((s.pf === Infinity ? 3 : s.pf ?? 0) - 0.5) / 2), s.pf == null ? '—' : s.pf === Infinity ? '∞' : s.pf.toFixed(2)],
+    ['Consistency', 0.15, clamp01(green), `${Math.round(green * 100)}% green days`],
+    ['Discipline', 0.15, clamp01(s.rules ?? 0), `${Math.round((s.rules ?? 0) * 100)}% rules kept`],
+    ['Risk control', 0.15, clamp01(1 + s.maxDD / 10), `${s.maxDD.toFixed(1)}R max drawdown`],
+  ];
+  const raw = parts.reduce((a, [, w, v]) => a + w * v, 0) * 100, conf = Math.min(1, s.closed / 30);
+  const score = Math.round(50 + (raw - 50) * conf);
+  const verdict = score >= 75 ? 'Strong edge' : score >= 60 ? 'Edge forming' : score >= 45 ? 'Break-even zone' : 'No edge yet';
+  return { score, raw, conf, verdict, parts: parts.map(([k, w, v, d]) => ({ k, w, v, d })), n: s.closed };
+}
+
+// ---------- prop: chance to pass, bootstrapped from your daily results ----------
+export function passOdds(days, { target, dd, daily = 0, trailing = true, maxDays = 60, sims = 3000, rnd = Math.random }) {
+  if (!days.length || !(target > 0) || !(dd > 0)) return null;
+  let pass = 0, fail = 0, toPass = 0;
+  for (let s = 0; s < sims; s++) {
+    let bal = 0, peak = 0;
+    for (let d = 1; d <= maxDays; d++) {
+      const r = days[Math.floor(rnd() * days.length)];
+      if (daily > 0 && r <= -daily) { fail++; break; }
+      bal += r; peak = Math.max(peak, bal);
+      if (bal <= (trailing ? peak : 0) - dd) { fail++; break; }
+      if (bal >= target) { pass++; toPass += d; break; }
+    }
+  }
+  return { pass: pass / sims, fail: fail / sims, days: pass ? toPass / pass : null };
+}
+
+// ---------- CSV ----------
+export function parseCSV(text) {
+  text = String(text).replace(/^﻿/, '');
+  const head = text.slice(0, text.indexOf('\n') + 1 || undefined), cnt = ch => head.split(ch).length - 1;
+  const sep = [';', '\t'].find(ch => cnt(ch) > cnt(',')) || ',';
+  const rows = [];
+  let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === sep) { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); if (row.some(x => x.trim())) rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  row.push(cell); if (row.some(x => x.trim())) rows.push(row);
+  return rows.map(r => r.map(x => x.trim()));
+}
+// A money cell or field: "$(1,250.50)" → -1250.5, "1.234,50" → 1234.5, "1,250" → 1250, "12,5" → 12.5.
+// shortcut: a lone comma before exactly 3 digits ("150,125") reads as thousands and a lone dot as a decimal point; add a locale switch if a broker's file needs the other reading.
+export function money(v) {
+  let s = String(v ?? '').replace(/[\s$€£]/g, '').replace(/−/g, '-');
+  const neg = /^\(.*\)$/.test(s);
+  s = s.replace(/[()]/g, '');
+  const c = s.lastIndexOf(','), d = s.lastIndexOf('.');
+  s = c >= 0 && d >= 0 ? (c > d ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '')) // whichever comes last is the decimal point
+    : /^[-+]?[1-9]\d{0,2}(,\d{3})+$/.test(s) ? s.replace(/,/g, '') : s.replace(',', '.');
+  const x = s === '' ? NaN : +s;
+  return Number.isFinite(x) ? (neg ? -Math.abs(x) : x) : null;
+}
+// A file's date and time read in another zone → local [date, 'HH:MM']. 'server' is MT4/MT5 broker time:
+// New York time + 7 h (GMT+2 in winter, GMT+3 in summer), so its midnight is the New York close.
+export function localFrom(date, time, zone) {
+  if (!zone || zone === 'local' || !/^\d{4}-\d\d-\d\d$/.test(date || '') || !/^\d\d:\d\d$/.test(time || '')) return [date, time];
+  const w = new Date(`${date}T${time}:00Z`);
+  if (zone === 'server') w.setUTCHours(w.getUTCHours() - 7);
+  const d = zone === 'utc' ? w : wallTime(w.toISOString().slice(0, 10), w.toISOString().slice(11, 16), 'America/New_York');
+  return [ymd(d), `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`];
+}

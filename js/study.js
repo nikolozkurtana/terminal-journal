@@ -1,0 +1,344 @@
+// Study room: the notes library (moved here from the Journal), a focus timer, "close the door" mode,
+// ambient sound made in the browser, a daily line, a study video and a study level.
+import { linksIn, ymd } from './core.js';
+import { S, cfg, saveCfg } from './db.js';
+import { $, $$, esc, icon, seg, pushLayer, toast, relDay, initials } from './ui.js';
+import { catColor } from './parts.js';
+import { openNote } from './notes.js';
+
+// ---------- pure helpers (exported for the self-check) ----------
+const YT_ID = /^[\w-]{11}$/, YT_LIST = /^[\w-]{10,64}$/;
+// Any YouTube video, live, short or playlist link → a privacy-enhanced embed URL; '' for anything else.
+export function ytEmbed(link) {
+  const s = String(link || '').trim();
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s); } catch { return ''; }
+  if (!/(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)$/i.test(u.hostname)) return '';
+  const id = /youtu\.be$/i.test(u.hostname) ? u.pathname.split('/')[1] : u.searchParams.get('v') || u.pathname.match(/^\/(?:live|embed|shorts)\/([^/]+)/)?.[1];
+  const list = u.searchParams.get('list') || '';
+  if (YT_ID.test(id || '')) return `https://www.youtube-nocookie.com/embed/${id}${YT_LIST.test(list) ? '?list=' + list : ''}`;
+  return YT_LIST.test(list) ? 'https://www.youtube-nocookie.com/embed/videoseries?list=' + list : '';
+}
+const LEVELS = ['Blank page', 'Note taker', 'Chart reader', 'Pattern seeker', 'Level mapper', 'Tape listener', 'Playbook author', 'Quiet operator',
+  'Session architect', 'Market scholar', 'Master of the craft'];
+const PER = 300; // a new level every 5 hours of finished focus sessions
+export function studyLevel(min) {
+  const m = Math.max(0, Math.round(+min || 0)), i = Math.floor(m / PER), into = m - i * PER;
+  return { n: i + 1, name: LEVELS[Math.min(i, LEVELS.length - 1)], pct: into / PER, toNext: PER - into };
+}
+const QUOTES = [
+  ['The setup will come back. Your capital might not.', 'patience'],
+  ['A skipped trade costs nothing. A forced one costs twice.', 'patience'],
+  ['You are paid to wait, then to act once.', 'patience'],
+  ['Let price come to your level. Chasing is paying extra for the same ticket.', 'patience'],
+  ['Size it so the outcome is boring.', 'risk'],
+  ['Your stop is a promise you made while calm. Keep it.', 'risk'],
+  ['A loss is a fee. A revenge trade is a fine.', 'losses'],
+  ['After your limit, the best trade is closing the laptop.', 'losses'],
+  ['Study your losers as hard as your winners. They teach faster.', 'losses'],
+  ['Write the plan in calm so you can follow it in noise.', 'process'],
+  ['If it isn’t in your playbook, it isn’t your trade.', 'process'],
+  ['Grade the process. The P&L grades itself.', 'process'],
+  ['Your edge shows up over a hundred trades, not in the next one.', 'process'],
+  ['One clean trade beats five clever ones.', 'discipline'],
+  ['Every rule you write is a mistake you only pay for once.', 'discipline'],
+  ['Boredom is the price of consistency. Pay it gladly.', 'discipline'],
+  ['The chart doesn’t know your position. Stop arguing with it.', 'discipline'],
+  ['A plan you can’t say in one sentence is a hope.', 'clarity'],
+  ['Fewer screens, clearer head.', 'clarity'],
+  ['Calm is a position too.', 'mind'],
+  ['Green days build the account. Disciplined days build the trader.', 'mind'],
+  ['Rest is part of the routine, not a break from it.', 'mind'],
+  ['Confidence comes from reps you logged, not trades you remember.', 'study'],
+  ['Read one chart deeply before you read ten quickly.', 'study'],
+  ['The hour you study today is the trade you don’t panic in next month.', 'study'],
+];
+const IDEAS = ['My A+ setup', 'Rules I never break', 'Mistakes I keep repeating', 'What a good day looks like'];
+
+// ---------- module state: the timer and the sound outlive the page ----------
+const C = 2 * Math.PI * 46, TITLE = /^⏱ [\d:]+ · /, KINDS = ['rain', 'brown', 'white'], LEN = { white: 5, brown: 11, drops: 9 };
+const T = { dur: 25 * 6e4, left: 25 * 6e4, end: 0, run: false };
+const bufs = {};
+let tick = null, ac = null, out = null, cur = null, playing = '', qOff = 0, root = null, nq = '', cat = '';
+
+// ---------- focus timer ----------
+const left = () => (T.run ? Math.max(0, T.end - Date.now()) : T.left);
+const mmss = ms => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const off = () => (C * (1 - left() / T.dur)).toFixed(2);
+const state = () => (T.run ? 'focusing' : left() < T.dur ? 'paused' : `${Math.round(T.dur / 6e4)} min`);
+const hm = m => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
+const ring = () => `<div class="timer" data-timer><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="3"/>
+  <circle data-ring cx="50" cy="50" r="46" fill="none" stroke-width="3" stroke-linecap="round" stroke-dasharray="${C.toFixed(2)}"
+    style="stroke:var(--ac);stroke-dashoffset:${off()};filter:drop-shadow(0 0 6px var(--ac));transition:stroke-dashoffset 1s linear"/></svg>
+  <b role="timer">${mmss(left())}</b><small>${state()}</small></div>`;
+const ctl = () => `<button class="btn ac" style="min-width:128px" data-t="go">${T.run ? `${icon('pause', 14)} Pause` : `${icon('play', 14)} ${left() < T.dur ? 'Resume' : 'Start'}`}</button>
+  <button class="btn icon" data-t="reset" aria-label="Reset timer" data-tip="Reset">${icon('refresh', 15)}</button>`;
+function timerCard() {
+  const m = Math.round(T.dur / 6e4), lock = s => (T.run ? s.replace(/<button /g, '<button disabled ') : s);
+  return `<div class="card-h"><h3><span class="dotc" style="--c:var(--ac)"></span>Focus timer</h3></div>${ring()}
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><div style="flex:1">${lock(seg('tmin', [[25, '25 min'], [50, '50 min'], [90, '90 min']], m, 'sm'))}</div>
+      <input class="inp num" type="number" min="1" max="240" inputmode="numeric" data-tcustom value="${[25, 50, 90].includes(m) ? '' : m}" placeholder="min"
+        aria-label="Custom minutes" style="width:70px;height:36px;flex:none" ${T.run ? 'disabled' : ''}></div>
+    <div data-tctl style="display:flex;gap:8px;justify-content:center">${ctl()}</div>
+    <button class="btn wide" style="margin-top:8px" data-t="door">${icon('door', 15)} Close the door</button>`;
+}
+// Every second: the rings on screen and the tab title. Nothing else re-renders.
+function paint() {
+  const l = left();
+  for (const el of $$('[data-timer]')) { $('b', el).textContent = mmss(l); $('small', el).textContent = state(); $('[data-ring]', el).style.strokeDashoffset = off(); }
+  const base = document.title.replace(TITLE, '');
+  document.title = T.run ? `⏱ ${mmss(l)} · ${base}` : base;
+}
+function sync() {
+  paint();
+  $$('[data-tcard]').forEach(el => (el.innerHTML = timerCard()));
+  $$('.focus [data-tctl]').forEach(el => (el.innerHTML = ctl()));
+}
+const halt = () => { clearInterval(tick); tick = null; };
+// The end chime waits on the audio clock: a hidden window's timers can fire a minute late, the audio clock can't.
+let sched = null;
+const unchime = () => { sched?.disconnect(); sched = null; };
+function start() {
+  if (T.run) return;
+  if (T.left <= 0) T.left = T.dur;
+  T.end = Date.now() + T.left; T.run = true;
+  unchime(); sched = chime(T.left / 1000);
+  tick ??= setInterval(step, 1000);
+  sync();
+}
+function step() {
+  if (T.run && Date.now() >= T.end) return finish();
+  paint();
+  if (!T.run) halt();
+}
+function finish() {
+  const m = Math.round(T.dur / 6e4);
+  halt(); T.run = false; T.left = T.dur;
+  cfg.study.min = Math.round(cfg.study.min || 0) + m; cfg.study.sessions = (cfg.study.sessions || 0) + 1; saveCfg();
+  if (!sched || ac.currentTime < sched.at - 1) { unchime(); chime(); } // the queued chime has played, unless the audio clock stalled
+  sched = null; sync();
+  $$('[data-level]').forEach(el => (el.innerHTML = levelHtml()));
+  toast(`Focus session done · ${m} min added to your study time`);
+}
+function setDur(m, rerender = true) {
+  if (T.run || !(m >= 1 && m <= 240)) return;
+  T.dur = T.left = Math.round(m) * 6e4;
+  if (rerender) return sync();
+  paint();
+  $$('[data-seg="tmin"] button').forEach(b => b.classList.toggle('on', +b.dataset.v === m));
+}
+function timerAct(k) {
+  ensureAudio(); // a click is the moment browsers allow sound: the chime at the end needs it
+  if (k === 'go') { if (T.run) { T.left = Math.max(0, T.end - Date.now()); T.run = false; halt(); unchime(); sync(); } else start(); }
+  else if (k === 'reset') { halt(); unchime(); T.run = false; T.left = T.dur; sync(); }
+  else if (k === 'door') door();
+}
+
+// ---------- close the door ----------
+function door() {
+  start();
+  if (!playing && KINDS.includes(cfg.sound)) setSound(cfg.sound);
+  const L = pushLayer(`<div class="focus" role="dialog" aria-modal="true" aria-label="Focus mode">${ring()}
+      <p class="quote" data-q data-quote style="cursor:pointer">${quoteHtml()}</p>
+      <div data-tctl style="display:flex;gap:8px;justify-content:center">${ctl()}</div>
+      <div data-sound style="width:min(340px,100%)">${soundSeg('xs')}</div>
+      <button class="btn ghost sm" data-close>${icon('door', 14)} Open the door · Esc</button></div>
+    <div class="door" aria-hidden="true"><i></i><i></i></div>`, { cls: 'focus-l' });
+  setTimeout(() => $('.door', L.el)?.classList.add('open'), 1150);
+  L.el.addEventListener('click', e => { const b = e.target.closest('[data-t],[data-q]'); if (b?.dataset.t) timerAct(b.dataset.t); else if (b) nextQuote(); });
+  L.el.addEventListener('input', e => { const b = e.target.closest('[data-seg="snd"] button'); if (b) setSound(b.dataset.v); });
+  $('[data-t="go"]', L.el)?.focus();
+}
+
+// ---------- ambient sound: generated noise, nothing downloaded ----------
+const vol = () => { const v = +cfg.study.vol; return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.5; };
+function ensureAudio() {
+  const A = window.AudioContext || window.webkitAudioContext;
+  if (!A) return false;
+  if (!ac) { ac = new A(); out = ac.createGain(); out.gain.value = vol(); out.connect(ac.destination); }
+  if (ac.state === 'suspended') ac.resume();
+  return true;
+}
+function noise(kind) {
+  if (bufs[kind]) return bufs[kind];
+  const sr = ac.sampleRate, n = sr * LEN[kind], F = sr >> 1, g = new Float32Array(n + F);
+  if (kind === 'white') for (let i = 0; i < g.length; i++) g[i] = (Math.random() * 2 - 1) * 0.25;
+  else if (kind === 'brown') for (let i = 0, l = 0; i < g.length; i++) g[i] = (l = (l + 0.02 * (Math.random() * 2 - 1)) / 1.02) * 3.2;
+  else for (let k = 0; k < LEN.drops * 24; k++) { // drops: short decaying plinks at random pitch and loudness
+    const at = (Math.random() * g.length) | 0, f = 1800 + Math.random() * 4200, tau = sr * (0.002 + Math.random() * 0.008), a = 0.04 + Math.random() ** 3 * 0.3;
+    for (let i = 0; i < tau * 6 && at + i < g.length; i++) g[at + i] += a * Math.exp(-i / tau) * Math.sin((2 * Math.PI * f * i) / sr);
+  }
+  for (let i = 0; i < F; i++) g[i] = g[i] * (i / F) + g[n + i] * (1 - i / F); // fade the tail into the head: no click where the loop restarts
+  const b = ac.createBuffer(1, n, sr);
+  b.copyToChannel(g.subarray(0, n), 0);
+  return (bufs[kind] = b);
+}
+function stopSound() {
+  if (!cur) return;
+  const { g, srcs } = cur, t = ac.currentTime;
+  g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + 0.4);
+  srcs.forEach(s => s.stop(t + 0.45));
+  cur = null; playing = '';
+}
+function play(kind) {
+  stopSound();
+  if (!KINDS.includes(kind) || !ensureAudio()) return;
+  const t = ac.currentTime, g = ac.createGain(), srcs = [];
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 1.5);
+  g.connect(out);
+  const filt = (type, f, Q = 0.7) => { const x = ac.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = Q; return x; };
+  const amp = v => { const x = ac.createGain(); x.gain.value = v; return x; };
+  const loop = (b, ...fx) => { const s = ac.createBufferSource(); s.buffer = b; s.loop = true; [s, ...fx, g].reduce((a, x) => a.connect(x)); s.start(); srcs.push(s); };
+  if (kind === 'white') loop(noise('white'), filt('lowpass', 9000));
+  else if (kind === 'brown') loop(noise('brown'));
+  else { // rain: the hiss, the drops, a low body
+    loop(noise('white'), filt('highpass', 450), filt('lowpass', 3000), amp(0.9));
+    loop(noise('drops'), filt('bandpass', 3400, 0.8));
+    loop(noise('brown'), amp(0.35));
+  }
+  cur = { g, srcs }; playing = kind;
+}
+// Three rising notes, `delay` seconds from now. Returns the bus they play through: disconnect it to cancel.
+function chime(delay = 0) {
+  if (!ac) return null;
+  const t = ac.currentTime + delay + 0.05, bus = ac.createGain();
+  bus.connect(ac.destination); bus.at = t;
+  [523.25, 659.25, 783.99].forEach((f, i) => {
+    const o = ac.createOscillator(), g = ac.createGain(), s = t + i * 0.16;
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.18, s + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, s + 1.8);
+    o.connect(g).connect(bus); o.start(s); o.stop(s + 1.9);
+  });
+  return bus;
+}
+const soundSeg = cls => seg('snd', [['off', 'Off'], ['rain', 'Rain'], ['brown', 'Brown'], ['white', 'White']], playing || 'off', cls);
+function setSound(kind) {
+  if (kind !== 'off' && !ensureAudio()) return toast('Sound isn’t available in this browser', { err: true });
+  play(kind);
+  cfg.sound = kind; saveCfg();
+  $$('[data-sound]').forEach(el => (el.innerHTML = soundSeg(el.closest('.focus') ? 'xs' : 'sm')));
+}
+function setVol(v) {
+  cfg.study.vol = v; saveCfg();
+  if (out) out.gain.setTargetAtTime(v, ac.currentTime, 0.05);
+}
+const soundCard = () => `<div class="card-h"><h3><span class="dotc" style="--c:var(--cyan)"></span>Ambience</h3><span class="lbl">made in your browser</span></div>
+  <div data-sound>${soundSeg('sm')}</div>
+  <label style="display:flex;align-items:center;gap:10px;margin-top:12px;color:var(--t3)">${icon('music', 15)}
+    <input type="range" min="0" max="100" value="${Math.round(vol() * 100)}" data-vol aria-label="Ambience volume" style="flex:1;accent-color:var(--ac)"></label>`;
+
+// ---------- the daily line ----------
+const qIdx = () => (Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5) + qOff) % QUOTES.length;
+const quoteHtml = () => { const i = qIdx(), [t, c] = QUOTES[i]; return `${esc(t)}<cite>${String(i + 1).padStart(2, '0')} / ${QUOTES.length} · ${c}</cite>`; };
+function nextQuote() { qOff++; $$('[data-quote]').forEach(el => (el.innerHTML = quoteHtml())); }
+const quoteCard = () => `<div class="card-h"><h3><span class="dotc" style="--c:var(--amber)"></span>Today’s line</h3>
+  <button class="btn icon sm ghost" data-q aria-label="Another line" data-tip="Another line">${icon('refresh', 14)}</button></div>
+  <p class="quote" data-q data-quote style="cursor:pointer">${quoteHtml()}</p>`;
+
+// ---------- study video ----------
+function ytCard() {
+  const src = ytEmbed(cfg.study.yt);
+  return `<div class="card-h"><h3><span class="dotc" style="--c:var(--red)"></span>Study video</h3>${src ? `<button class="btn sm ghost" data-ytx>${icon('x', 13)} Remove</button>` : ''}</div>
+    ${src ? `<div class="yt"><iframe src="${esc(src)}" title="Study video" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`
+      : '<p class="empty" style="margin-top:0">Keep a lecture, a playlist or a live stream here while you study.</p>'}
+    <form data-yt style="display:flex;gap:8px;margin-top:10px"><input class="inp" name="u" inputmode="url" autocomplete="off" placeholder="Paste a YouTube link" aria-label="YouTube link" style="height:36px;font-size:13px">
+      <button class="btn sm" style="height:36px">${src ? 'Change' : 'Add'}</button></form>`;
+}
+
+// ---------- study level ----------
+function levelHtml() {
+  const m = Math.round(cfg.study.min || 0), lv = studyLevel(m);
+  return `<div class="lvl"><b class="acc">${lv.n}</b><div style="flex:1;min-width:0">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-weight:560">${lv.name}</span><span class="lbl">Study level</span></div>
+    <div class="pbar"><i style="width:${(lv.pct * 100).toFixed(1)}%"></i></div>
+    <div class="t3" style="font-size:11.5px;margin-top:7px">${hm(m)} studied · ${cfg.study.sessions || 0} sessions · ${hm(lv.toNext)} to level ${lv.n + 1}</div></div></div>`;
+}
+
+// ---------- notes library ----------
+const words = s => (String(s || '').match(/\S+/g) || []).length;
+const card = n => `<button class="nc" data-act="note" data-id="${esc(n.id)}">${n.pinned ? `<span class="pin">${icon('pin', 13)}<span class="sr">Pinned</span></span>` : ''}
+  <div class="nc-m"><span style="display:flex;align-items:center;gap:7px"><span class="dotc" style="--c:${catColor(n.cat, cfg.categories)}"></span>${esc(n.cat || 'Note')}</span></div>
+  <h4>${esc(n.title || 'Untitled')}</h4><p>${esc(String(n.body || '').slice(0, 400)) || '<span class="t3">Empty note</span>'}</p>
+  <div class="nc-m" style="margin-top:10px"><span>${words(n.body)} words${n.tags?.length ? ' · ' + n.tags.slice(0, 3).map(t => '#' + esc(t)).join(' ') : ''}</span>
+    <span>${n.updated ? esc(relDay(ymd(new Date(n.updated)))) : ''}</span></div></button>`;
+const sec = (h, ns) => (ns.length ? `<div class="sec"><div class="sec-h"><span class="lbl">${h}</span><span class="lbl">${ns.length}</span></div><div class="ngrid">${ns.map(card).join('')}</div></div>` : '');
+function notesHtml() {
+  const all = S.notes.filter(n => n.kind !== 'week').sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  if (!all.length) return `<div class="card sec"><p class="empty" style="margin-top:0">Notes are for everything that isn’t a single day: your playbook, psychology rules, ideas,
+    market observations. Each one becomes a star on your notes map.</p>
+    <div class="chips sm" style="margin-top:12px">${IDEAS.map(t => `<button class="chip" data-nt="${esc(t)}">${icon('plus', 12)} ${esc(t)}</button>`).join('')}</div></div>`;
+  const q = nq.trim().toLowerCase();
+  if (q || cat) {
+    const ns = all.filter(n => (!cat || n.cat === cat) && (!q || `${n.title} ${n.body} ${n.cat} ${(n.tags || []).join(' ')}`.toLowerCase().includes(q)));
+    return sec(ns.length === 1 ? '1 note' : `${ns.length} notes`, ns) || '<div class="card sec"><p class="empty" style="margin:0">No notes match.</p></div>';
+  }
+  const linked = new Set(all.flatMap(n => linksIn(n.body)));
+  const loose = all.filter(n => !linksIn(n.body).length && !linked.has((n.title || '').trim().toLowerCase()));
+  return sec('Pinned', all.filter(n => n.pinned)) + sec('Recent', all.filter(n => !n.pinned)) + (loose.length ? `<div class="sec">
+    <div class="sec-h"><span class="lbl">Loose · not linked yet</span><span class="lbl">${loose.length}</span></div>
+    <div class="card"><p class="empty" style="margin-top:0">Link these with [[Note title]] so they join the constellation on your notes map.</p>
+      <div class="chips sm">${loose.map(n => `<button class="chip" data-act="note" data-id="${esc(n.id)}">${esc(n.title || 'Untitled')}</button>`).join('')}</div></div></div>` : '');
+}
+const cats = () => [['', 'All'], ...cfg.categories.map(c => [c, c])].map(([v, l]) =>
+  `<button class="chip ${cat === v ? 'on' : ''}" aria-pressed="${cat === v}" ${v ? `style="--c:${catColor(v, cfg.categories)}"` : ''} data-ncat="${esc(v)}">${esc(l)}</button>`).join('');
+function list() { const nl = root && $('#nl', root); if (nl) nl.innerHTML = notesHtml(); }
+
+// ---------- page ----------
+function onClick(e) {
+  const b = e.target.closest('[data-t],[data-ncat],[data-q],[data-ytx],[data-nt]');
+  if (!b) return;
+  if (b.dataset.t) timerAct(b.dataset.t);
+  else if (b.dataset.ncat !== undefined) {
+    cat = b.dataset.ncat; $('#ncat', root).innerHTML = cats(); list();
+    $$('[data-act="new-note"]', root).forEach(x => (x.dataset.cat = cat)); // a new note starts in the group you are looking at
+  } else if (b.hasAttribute('data-q')) nextQuote();
+  else if (b.hasAttribute('data-ytx')) { cfg.study.yt = ''; saveCfg(); $('#syt', root).innerHTML = ytCard(); }
+  else openNote(null, { title: b.dataset.nt });
+}
+function onInput(e) {
+  const t = e.target, p = t.closest('[data-seg="tmin"] button'), s = t.closest('[data-seg="snd"] button');
+  if (t.id === 'nq') { nq = t.value; list(); }
+  else if (p) setDur(+p.dataset.v);
+  else if (t.matches('[data-tcustom]')) setDur(+t.value, false);
+  else if (s) setSound(s.dataset.v);
+  else if (t.matches('[data-vol]')) setVol(+t.value / 100);
+}
+function onSubmit(e) {
+  const f = e.target.closest('[data-yt]');
+  if (!f) return;
+  e.preventDefault();
+  const src = ytEmbed(f.elements.u.value);
+  if (!src) return toast('That isn’t a YouTube video or playlist link', { err: true });
+  cfg.study.yt = src; saveCfg(); // stored already normalised: short, and re-checked when shown
+  $('#syt', root).innerHTML = ytCard();
+}
+
+export default {
+  render(el) {
+    root = el;
+    el.innerHTML = `<div class="pg ${cfg.look?.glide === false ? '' : 'glide'}">
+      <header class="ph"><div><h1>Study room</h1><p>Your playbook, your notes and an hour of deep work.</p></div>
+        <div class="ph-r"><button class="btn ac" data-act="new-note" data-cat="${esc(cat)}">${icon('plus', 15, 2.2)} New note</button>
+          <button class="av" data-act="profile" aria-label="Profile">${esc(initials(cfg.name))}</button></div></header>
+      <div class="study">
+        <section aria-label="Notes">
+          <div class="search">${icon('search', 16)}<input class="inp" id="nq" type="search" placeholder="Search notes, tags and groups…" aria-label="Search notes" value="${esc(nq)}"></div>
+          <div class="chips sm" id="ncat" style="margin-top:12px">${cats()}</div>
+          <div id="nl">${notesHtml()}</div>
+        </section>
+        <aside class="study-side" aria-label="Focus tools" style="display:flex;flex-direction:column;gap:14px">
+          <div class="card" style="--i:1" data-tcard>${timerCard()}</div>
+          <div class="card" style="--i:2">${soundCard()}</div>
+          <div class="card" style="--i:3">${quoteCard()}</div>
+          <div class="card" style="--i:4" id="syt">${ytCard()}</div>
+          <div class="card" style="--i:5" data-level>${levelHtml()}</div>
+        </aside></div></div>`;
+    el.onclick = onClick; el.oninput = onInput; el.onsubmit = onSubmit;
+  },
+  refresh() {
+    if (!root?.isConnected) return;
+    $('#ncat', root).innerHTML = cats();
+    list();
+  },
+  destroy() { root = null; }, // no page timers: the focus timer and the sound keep running on purpose
+};
