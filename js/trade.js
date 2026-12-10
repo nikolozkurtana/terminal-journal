@@ -184,7 +184,8 @@ function mountForm(L, body, t, imgs, done) {
     o.rules = $('[data-tog="rules"]', f).classList.contains('on');
     o.test = segVal(f, 'test') === 'back' ? 'back' : 'live';
     o.acct = String(fd.get('acct') || '');
-    if (o.risk == null && !(o.contracts > 0 && o.pv) && cfg.riskUsd) o.risk = cfg.riskUsd;
+    // No stop and no risk $: use the default risk, as imports do, or the trade has no R and drops out of every stat
+    if (o.risk == null && riskOf(o) == null) o.risk = cfg.riskUsd || (cfg.account ? +((cfg.account * (cfg.riskPct || 1)) / 100).toFixed(2) : null);
     return o;
   };
   // The sticky summary card beside the form.
