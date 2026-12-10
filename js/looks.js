@@ -6,9 +6,10 @@ const BASE = { theme: 'void', accent: '#7c5cff', cards: 'glass', bg: 'stars', pa
 const ACCENTS = ['#7c5cff', '#a45cff', '#3d86ff', '#22d3ee', '#2fe6a0', '#fbbf24', '#ff7a1a', '#ff5468', '#f472b6', '#e8e8ec'];
 const THEMES = [['void', 'Void', '#000', 'Pure black'], ['midnight', 'Midnight', '#03060f', 'Blue-black'], ['graphite', 'Graphite', '#0b0b0d', 'Soft charcoal'], ['nebula', 'Nebula', '#030208', 'Coloured haze']];
 const CARDS = [['glass', 'Glass', 'Soft gradient'], ['solid', 'Solid', 'Opaque panels'], ['outline', 'Outline', 'Borders only'], ['frost', 'Frost', 'Blurred glass']];
-const BGS = [['stars', 'Stars', 'Seeded starfield'], ['grid', 'Grid', 'Dotted grid'], ['none', 'Plain', 'Nothing at all'], ['image', 'Image', 'Your own picture']];
+const BGS = [['galaxy', 'Galaxy', 'Nebulae and a milky way'], ['stars', 'Stars', 'Seeded starfield'], ['grid', 'Grid', 'Dotted grid'], ['none', 'Plain', 'Nothing at all'], ['image', 'Image', 'Your own picture']];
 const PAIRS = [['#2fe6a0', '#ff5468', 'Classic'], ['#3d86ff', '#ff7a1a', 'Colour-blind safe'], ['#22d3ee', '#f472b6', 'Neon'], ['#e8e8ec', '#6c6c76', 'Mono']];
 const PRESETS = [
+  ['Galaxy', { theme: 'nebula', accent: '#a45cff', cards: 'frost', bg: 'galaxy' }],
   ['Deep space', { theme: 'void', accent: '#7c5cff', cards: 'glass', bg: 'stars' }],
   ['Midnight desk', { theme: 'midnight', accent: '#3d86ff', cards: 'frost', bg: 'stars' }],
   ['Green screen', { theme: 'graphite', accent: '#2fe6a0', cards: 'outline', bg: 'grid' }],
@@ -36,7 +37,7 @@ export function applyLooks() {
 function drawSky() {
   const c = $('#sky'), L = cfg.look;
   if (!c) return;
-  c.style.display = L.bg === 'stars' || L.bg === 'grid' ? '' : 'none';
+  c.style.display = ['stars', 'grid', 'galaxy'].includes(L.bg) ? '' : 'none';
   if (c.style.display) return;
   const d = Math.min(devicePixelRatio || 1, 2), w = innerWidth + 48, h = innerHeight + 48;
   c.width = Math.round(w * d); c.height = Math.round(h * d);
@@ -51,9 +52,14 @@ function drawSky() {
     return;
   }
   let s = 7; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); // seeded: the same sky every visit
-  const n = Math.round((w * h) / 2400);
+  const gx = L.bg === 'galaxy', band = (x) => h * 0.75 - x * (h * 0.5 / w); // galaxy: a diagonal milky way through nebula clouds
+  if (gx) {
+    for (const [x, y, rr, col, a] of [[0.15, 0.25, 0.45, '#7c3aed', 0.16], [0.85, 0.7, 0.5, '#db2777', 0.11], [0.6, 0.15, 0.35, '#22d3ee', 0.08], [0.3, 0.85, 0.4, '#3d86ff', 0.1], [0.5, 0.5, 0.3, L.accent, 0.08]]) glow(w * x, h * y, Math.max(w, h) * rr, col, a);
+    for (let i = 0; i < 70; i++) { const x = r() * w; glow(x, band(x) + (r() - 0.5) * h * 0.18, 60 + r() * 140, r() < 0.5 ? '#c4b5fd' : '#f9a8d4', 0.035); }
+  }
+  const n = Math.round((w * h) / (gx ? 900 : 2400));
   for (let i = 0; i < n; i++) {
-    const x = r() * w, y = r() * h, z = r() ** 3, rad = z * 1.4 + 0.25, a = 0.12 + r() * 0.55, t = r();
+    const x = r() * w, y = gx && i % 2 ? band(x) + (r() + r() + r() - 1.5) * h * 0.12 : r() * h, z = r() ** 3, rad = z * 1.4 + 0.25, a = 0.12 + r() * 0.55, t = r();
     g.fillStyle = t < 0.07 ? L.accent : t < 0.14 ? '#9ec5ff' : '#fff';
     g.globalAlpha = a; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
     if (z > 0.72) { g.globalAlpha = a * 0.18; g.beginPath(); g.arc(x, y, rad * 4, 0, 7); g.fill(); }

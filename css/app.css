@@ -822,3 +822,7 @@ body[data-page=map] .edge,body[data-page=map] .corner{display:none}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 .still *,.still *::before,.still *::after{animation-duration:.01ms!important}
+
+/* no blinking caret where nothing can be typed */
+body{caret-color:transparent}
+input,textarea,select,[contenteditable]:not([contenteditable=false]){caret-color:auto}
