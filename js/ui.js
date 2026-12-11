@@ -252,13 +252,13 @@ export function mountCurve(el, pts, { c = '#22d3ee', fmt = v => fR(v) } = {}) {
 }
 
 // ---------- images ----------
-export const compress = (file, max = 1800) => new Promise((res, rej) => {
+export const compress = (file, max = 1800, q = 0.86) => new Promise((res, rej) => {
   const u = URL.createObjectURL(file), im = new Image();
   im.onload = () => {
     const s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
     c.width = Math.round(im.naturalWidth * s); c.height = Math.round(im.naturalHeight * s);
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-    URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', 0.86));
+    URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', q));
   };
   im.onerror = () => { URL.revokeObjectURL(u); rej(new Error(`${file.name || 'File'} is not an image`)); };
   im.src = u;

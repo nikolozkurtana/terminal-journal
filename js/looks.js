@@ -178,7 +178,7 @@ export function openLooks() {
   box.addEventListener('change', async e => {
     if (e.target.id === 'lk-c') { set({ accent: e.target.value }); return draw(); }
     if (e.target.id !== 'lk-img' || !e.target.files[0]) return;
-    try { await putImg('bg', await compress(e.target.files[0], 2200)); set({ bg: 'image' }); toast('Background set'); }
+    try { await putImg('bg', await compress(e.target.files[0], 3840, 0.95)); set({ bg: 'image' }); toast('Background set'); }
     catch (err) { toast(err.message, { err: true }); }
     draw();
   });
