@@ -27,7 +27,7 @@ const LISTS = [
   ['hurt', 'Feelings that hurt', 'var(--amber)', 'Under “Felt off”. Analytics shows what each one costs you.'],
   ['routine', 'Pre-session routine', 'var(--blue)', 'The checklist in Start session and on every journal day.'],
   ['intents', 'Intentions', 'var(--blue)', 'Quick picks for the day’s intention in Start session.'],
-  ['categories', 'Note groups', 'var(--violet)', 'Each group is a cluster on your notes map.'],
+  ['categories', 'Note folders', 'var(--violet)', 'Each folder is a cluster on your notes map. Manage them in the Study room too.'],
 ];
 
 // What the risk settings mean in contracts: the widest stop that still fits the budget at 1 contract.

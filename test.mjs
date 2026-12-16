@@ -80,6 +80,12 @@ assert.deepStrictEqual(J.localFrom('2026-12-04', '15:30', 'ny'), ['2026-12-05', 
 assert.deepStrictEqual(J.localFrom('2026-12-04', '15:30', 'local'), ['2026-12-04', '15:30']);
 assert.deepStrictEqual(J.localFrom('2026-12-04', '', 'server'), ['2026-12-04', '']);
 
+// Note pictures: found in the text, left out of previews
+const nb = '## Setup\nLook here ![image](img:nimg-a1)\n\n\n\n![x](img:nimg-b2) **done**';
+assert.deepStrictEqual(J.noteImgs(nb), ['nimg-a1', 'nimg-b2']);
+assert.strictEqual(J.notePlain(nb), 'Setup\nLook here\n\n done');
+assert.deepStrictEqual(J.noteImgs('![image](img:../x)'), []);
+
 // Gemini: newest stable Flash first, a model out of quota hands over to the next, a bad key stops at once
 const LS = new Map();
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => LS.get(k) ?? null, setItem: (k, v) => LS.set(k, String(v)), removeItem: k => LS.delete(k) } });

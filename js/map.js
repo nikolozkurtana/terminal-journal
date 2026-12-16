@@ -1,6 +1,6 @@
 // Notes map: every trade, plan, review, lesson and note is a star orbiting a black hole.
 // Drag to orbit, scroll / pinch to zoom, tap a star to open it. Canvas 2D, perspective camera.
-import { rOf, linksIn, chrono, ymd } from './core.js';
+import { rOf, linksIn, chrono, ymd, notePlain } from './core.js';
 import { S, cfg, saveCfg } from './db.js';
 import { $, esc, fR, icon, relDay, dateLabel, tog } from './ui.js';
 import { hasPlan, hasReview, firstLine, catColor, journalFeed, greet } from './parts.js';
@@ -89,8 +89,8 @@ function build() {
   const cats = [...new Set([...cfg.categories, ...S.notes.filter(n => n.kind !== 'week').map(n => n.cat || 'Notes')])];
   for (const c of cats) {
     const ns = S.notes.filter(n => n.kind !== 'week' && (n.cat || 'Notes') === c);
-    group('c:' + c, c, catColor(c, cfg.categories), ns.map(n => ({ id: 'n:' + n.id, title: n.title || firstLine(n.body, 50) || 'Untitled', meta: `${c} · ${n.updated ? relDay(new Date(n.updated).toISOString().slice(0, 10)) : ''}`,
-      text: n.body, note: n, date: n.date, w: 1.1, open: () => openNote(n.id) })));
+    group('c:' + c, c, catColor(c, cfg.categories), ns.map(n => ({ id: 'n:' + n.id, title: n.title || firstLine(notePlain(n.body), 50) || 'Untitled', meta: `${c} · ${n.updated ? relDay(new Date(n.updated).toISOString().slice(0, 10)) : ''}`,
+      text: notePlain(n.body), note: n, date: n.date, w: 1.1, open: () => openNote(n.id) })));
   }
   // Layout: groups on a tilted ring around the hole; each group is a gaussian blob, trades split into setup sub-clusters.
   G.forEach((g, i) => {

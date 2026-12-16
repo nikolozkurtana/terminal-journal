@@ -120,8 +120,9 @@ export async function saveDay(date, patch) {
   S.days[date] = d; changed();
   return d;
 }
-export async function saveNote(n) {
-  n.updated = Date.now(); n.created ??= n.updated;
+export async function saveNote(n, keepTime = false) { // keepTime: a folder move or rename isn't an edit
+  if (!keepTime || !n.updated) n.updated = Date.now();
+  n.created ??= n.updated;
   await tx('notes', 'readwrite', o => o.put(n));
   S.notes = [n, ...S.notes.filter(x => x.id !== n.id)]; changed();
 }

@@ -1,10 +1,10 @@
 // Study room: the notes library (moved here from the Journal), a focus timer, "close the door" mode,
 // ambient sound made in the browser, a daily line, a study video and a study level.
-import { linksIn, ymd } from './core.js';
-import { S, cfg, saveCfg } from './db.js';
+import { ymd, noteImgs, notePlain } from './core.js';
+import { S, cfg, saveCfg, getImg } from './db.js';
 import { $, $$, esc, icon, seg, pushLayer, toast, relDay, initials } from './ui.js';
 import { catColor } from './parts.js';
-import { openNote } from './notes.js';
+import { openNote, addFolder, renameFolder, removeFolder, moveNote } from './notes.js';
 
 // ---------- pure helpers (exported for the self-check) ----------
 const YT_ID = /^[\w-]{11}$/, YT_LIST = /^[\w-]{10,64}$/;
@@ -254,46 +254,85 @@ function levelHtml() {
     <div class="t3" style="font-size:11.5px;margin-top:7px">${hm(m)} studied · ${cfg.study.sessions || 0} sessions · ${hm(lv.toNext)} to level ${lv.n + 1}</div></div></div>`;
 }
 
-// ---------- notes library ----------
-const words = s => (String(s || '').match(/\S+/g) || []).length;
-const card = n => `<button class="nc" data-act="note" data-id="${esc(n.id)}">${n.pinned ? `<span class="pin">${icon('pin', 13)}<span class="sr">Pinned</span></span>` : ''}
-  <div class="nc-m"><span style="display:flex;align-items:center;gap:7px"><span class="dotc" style="--c:${catColor(n.cat, cfg.categories)}"></span>${esc(n.cat || 'Note')}</span></div>
-  <h4>${esc(n.title || 'Untitled')}</h4><p>${esc(String(n.body || '').slice(0, 400)) || '<span class="t3">Empty note</span>'}</p>
+// ---------- notes library: folders (cfg.categories) with their notes; drag a card onto a folder to move it ----------
+const UNF = ' unfiled'; // folder names are trimmed, so this can't clash with one
+const words = s => (notePlain(s).match(/\S+/g) || []).length;
+const inFolder = (n, f) => (f === UNF ? !cfg.categories.includes(n.cat) : n.cat === f);
+const allNotes = () => S.notes.filter(n => n.kind !== 'week').sort((a, b) => (b.updated || 0) - (a.updated || 0));
+const card = n => { const pic = noteImgs(n.body)[0]; return `<button class="nc" data-act="note" data-id="${esc(n.id)}" draggable="true">${n.pinned ? `<span class="pin">${icon('pin', 13)}<span class="sr">Pinned</span></span>` : ''}
+  ${pic ? `<span class="nc-img" data-nimg="${esc(pic)}"></span>` : ''}
+  <div class="nc-m"><span style="display:flex;align-items:center;gap:7px"><span class="dotc" style="--c:${cfg.categories.includes(n.cat) ? catColor(n.cat, cfg.categories) : 'var(--t3)'}"></span>${esc(cfg.categories.includes(n.cat) ? n.cat : 'Unfiled')}</span></div>
+  <h4>${esc(n.title || 'Untitled')}</h4><p>${esc(notePlain(n.body).slice(0, 400)) || '<span class="t3">Empty note</span>'}</p>
   <div class="nc-m" style="margin-top:10px"><span>${words(n.body)} words${n.tags?.length ? ' · ' + n.tags.slice(0, 3).map(t => '#' + esc(t)).join(' ') : ''}</span>
-    <span>${n.updated ? esc(relDay(ymd(new Date(n.updated)))) : ''}</span></div></button>`;
-const sec = (h, ns) => (ns.length ? `<div class="sec"><div class="sec-h"><span class="lbl">${h}</span><span class="lbl">${ns.length}</span></div><div class="ngrid">${ns.map(card).join('')}</div></div>` : '');
+    <span>${n.updated ? esc(relDay(ymd(new Date(n.updated)))) : ''}</span></div></button>`; };
+const SHOW = 6; // per folder on the overview; the rest are one click away
+const sec = (h, ns, { c = '', f = null } = {}) => (ns.length ? `<div class="sec"><div class="sec-h"><span class="lbl" style="display:flex;align-items:center;gap:7px">${c ? `<span class="dotc" style="--c:${c}"></span>` : ''}${esc(h)}</span>
+  ${f !== null ? `<button class="btn sm ghost" data-ncat="${esc(f)}">${ns.length > SHOW ? `All ${ns.length}` : 'Open'} ${icon('right', 13)}</button>` : `<span class="lbl">${ns.length}</span>`}</div>
+  <div class="ngrid">${(f !== null ? ns.slice(0, SHOW) : ns).map(card).join('')}</div></div>` : '');
 function notesHtml() {
-  const all = S.notes.filter(n => n.kind !== 'week').sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  const all = allNotes();
   if (!all.length) return `<div class="card sec"><p class="empty" style="margin-top:0">Notes are for everything that isn’t a single day: your playbook, psychology rules, ideas,
-    market observations. Each one becomes a star on your notes map.</p>
+    market observations. Paste chart screenshots straight in, and keep them in folders.</p>
     <div class="chips sm" style="margin-top:12px">${IDEAS.map(t => `<button class="chip" data-nt="${esc(t)}">${icon('plus', 12)} ${esc(t)}</button>`).join('')}</div></div>`;
   const q = nq.trim().toLowerCase();
   if (q || cat) {
-    const ns = all.filter(n => (!cat || n.cat === cat) && (!q || `${n.title} ${n.body} ${n.cat} ${(n.tags || []).join(' ')}`.toLowerCase().includes(q)));
-    return sec(ns.length === 1 ? '1 note' : `${ns.length} notes`, ns) || '<div class="card sec"><p class="empty" style="margin:0">No notes match.</p></div>';
+    const ns = all.filter(n => (!cat || inFolder(n, cat)) && (!q || `${n.title} ${notePlain(n.body)} ${n.cat} ${(n.tags || []).join(' ')}`.toLowerCase().includes(q)));
+    const pin = q ? [] : ns.filter(n => n.pinned);
+    return sec('Pinned', pin) + sec(q ? (ns.length === 1 ? '1 note' : `${ns.length} notes`) : 'Notes', q ? ns : ns.filter(n => !n.pinned))
+      || `<div class="card sec"><p class="empty" style="margin:0">${q ? 'No notes match.' : 'This folder is empty. Drag a note onto it, or start one here.'}</p>
+        ${q ? '' : `<button class="btn ac sm" data-act="new-note" data-cat="${cat === UNF ? '' : esc(cat)}" style="margin-top:12px">${icon('plus', 13)} New note here</button>`}</div>`;
   }
-  const linked = new Set(all.flatMap(n => linksIn(n.body)));
-  const loose = all.filter(n => !linksIn(n.body).length && !linked.has((n.title || '').trim().toLowerCase()));
-  return sec('Pinned', all.filter(n => n.pinned)) + sec('Recent', all.filter(n => !n.pinned)) + (loose.length ? `<div class="sec">
-    <div class="sec-h"><span class="lbl">Loose · not linked yet</span><span class="lbl">${loose.length}</span></div>
-    <div class="card"><p class="empty" style="margin-top:0">Link these with [[Note title]] so they join the constellation on your notes map.</p>
-      <div class="chips sm">${loose.map(n => `<button class="chip" data-act="note" data-id="${esc(n.id)}">${esc(n.title || 'Untitled')}</button>`).join('')}</div></div></div>` : '');
+  return sec('Pinned', all.filter(n => n.pinned))
+    + cfg.categories.map(c => sec(c, all.filter(n => !n.pinned && n.cat === c), { c: catColor(c, cfg.categories), f: c })).join('')
+    + sec('Unfiled', all.filter(n => !n.pinned && inFolder(n, UNF)), { c: 'var(--t3)', f: UNF });
 }
-const cats = () => [['', 'All'], ...cfg.categories.map(c => [c, c])].map(([v, l]) =>
-  `<button class="chip ${cat === v ? 'on' : ''}" aria-pressed="${cat === v}" ${v ? `style="--c:${catColor(v, cfg.categories)}"` : ''} data-ncat="${esc(v)}">${esc(l)}</button>`).join('');
-function list() { const nl = root && $('#nl', root); if (nl) nl.innerHTML = notesHtml(); }
+const cats = () => {
+  const all = allNotes(), chip = (v, l, k, c) => `<button class="chip ${cat === v ? 'on' : ''}" aria-pressed="${cat === v}" ${c ? `style="--c:${c}"` : ''} data-ncat="${esc(v)}"${v ? ' data-drop' : ''}>${esc(l)} <span class="ncnt">${k}</span></button>`;
+  const un = all.filter(n => inFolder(n, UNF)).length;
+  return chip('', 'All', all.length) + cfg.categories.map(c => chip(c, c, all.filter(n => n.cat === c).length, catColor(c, cfg.categories))).join('')
+    + (un || cat === UNF ? chip(UNF, 'Unfiled', un, 'var(--t3)') : '')
+    + `<button class="chip" data-nf="new">${icon('plus', 12)} Folder</button>`
+    + (cfg.categories.includes(cat) ? `<span class="nf-act"><button class="btn sm ghost" data-nf="rename">${icon('edit', 13)} Rename</button><button class="btn sm ghost" data-nf="delete">${icon('trash', 13)} Delete folder</button></span>` : '');
+};
+async function thumbs(el) {
+  for (const d of $$('.nc-img[data-nimg]', el)) { const im = await getImg(d.dataset.nimg).catch(() => null); if (im) d.style.backgroundImage = `url("${im.data}")`; else d.remove(); }
+}
+function list() { const nl = root && $('#nl', root); if (nl) { nl.innerHTML = notesHtml(); thumbs(nl); } }
+function folders() {
+  if (!root) return;
+  if (cat && cat !== UNF && !cfg.categories.includes(cat)) cat = '';
+  $('#ncat', root).innerHTML = cats(); list();
+  $$('[data-act="new-note"]', root).forEach(x => (x.dataset.cat = cat === UNF ? '' : cat)); // a new note starts in the folder you're looking at
+}
+async function folderAct(a) {
+  if (a === 'new') { const name = await addFolder(); if (name) { cat = name; folders(); } }
+  else if (a === 'rename') { const name = await renameFolder(cat); if (name) { cat = name; folders(); } }
+  else if (a === 'delete') { const was = cat; cat = ''; await removeFolder(was, folders); }
+}
+// drag a note card onto a folder chip
+function onDrag(e) {
+  const c = e.target.closest?.('.nc[data-id]');
+  if (e.type === 'dragstart' && c) { e.dataTransfer.setData('text/x-note', c.dataset.id); e.dataTransfer.effectAllowed = 'move'; root.classList.add('ndragging'); return; }
+  if (e.type === 'dragend') { root.classList.remove('ndragging'); $$('[data-drop].over', root).forEach(x => x.classList.remove('over')); return; }
+  const t = e.target.closest?.('[data-drop]');
+  if (!t || ![...(e.dataTransfer?.types || [])].includes('text/x-note')) return;
+  if (e.type === 'dragover') { e.preventDefault(); t.classList.add('over'); }
+  else if (e.type === 'dragleave') t.classList.remove('over');
+  else if (e.type === 'drop') { e.preventDefault(); t.classList.remove('over'); root.classList.remove('ndragging'); moveNote(e.dataTransfer.getData('text/x-note'), t.dataset.ncat === UNF ? '' : t.dataset.ncat); }
+}
 
 // ---------- page ----------
 function onClick(e) {
-  const b = e.target.closest('[data-t],[data-ncat],[data-q],[data-ytx],[data-nt]');
+  const b = e.target.closest('[data-t],[data-ncat],[data-nf],[data-q],[data-ytx],[data-nt]');
   if (!b) return;
   if (b.dataset.t) timerAct(b.dataset.t);
+  else if (b.dataset.nf) folderAct(b.dataset.nf);
   else if (b.dataset.ncat !== undefined) {
-    cat = b.dataset.ncat; $('#ncat', root).innerHTML = cats(); list();
-    $$('[data-act="new-note"]', root).forEach(x => (x.dataset.cat = cat)); // a new note starts in the group you are looking at
+    cat = b.dataset.ncat; folders();
+    if (b.closest('#nl')) $('#ncat', root).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   } else if (b.hasAttribute('data-q')) nextQuote();
   else if (b.hasAttribute('data-ytx')) { cfg.study.yt = ''; saveCfg(); $('#syt', root).innerHTML = ytCard(); }
-  else openNote(null, { title: b.dataset.nt });
+  else openNote(null, { title: b.dataset.nt, cat: cfg.categories.includes(cat) ? cat : undefined });
 }
 function onInput(e) {
   const t = e.target, p = t.closest('[data-seg="tmin"] button'), s = t.closest('[data-seg="snd"] button');
@@ -322,8 +361,8 @@ export default {
           <button class="av" data-act="profile" aria-label="Profile">${esc(initials(cfg.name))}</button></div></header>
       <div class="study">
         <section aria-label="Notes">
-          <div class="search">${icon('search', 16)}<input class="inp" id="nq" type="search" placeholder="Search notes, tags and groups…" aria-label="Search notes" value="${esc(nq)}"></div>
-          <div class="chips sm" id="ncat" style="margin-top:12px">${cats()}</div>
+          <div class="search">${icon('search', 16)}<input class="inp" id="nq" type="search" placeholder="Search notes, tags and folders…" aria-label="Search notes" value="${esc(nq)}"></div>
+          <div class="chips sm nfold" id="ncat" style="margin-top:12px" aria-label="Folders">${cats()}</div>
           <div id="nl">${notesHtml()}</div>
         </section>
         <aside class="study-side" aria-label="Focus tools" style="display:flex;flex-direction:column;gap:14px">
@@ -334,11 +373,12 @@ export default {
           <div class="card" style="--i:5" data-level>${levelHtml()}</div>
         </aside></div></div>`;
     el.onclick = onClick; el.oninput = onInput; el.onsubmit = onSubmit;
+    for (const t of ['dragstart', 'dragend', 'dragover', 'dragleave', 'drop']) el['on' + t] = onDrag;
+    thumbs($('#nl', el));
   },
   refresh() {
     if (!root?.isConnected) return;
-    $('#ncat', root).innerHTML = cats();
-    list();
+    folders();
   },
   destroy() { root = null; }, // no page timers: the focus timer and the sound keep running on purpose
 };

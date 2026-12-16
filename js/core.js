@@ -133,6 +133,10 @@ export function sessionAt(date, time) {
 }
 
 // ---------- notes ----------
+// Pictures sit in a note's text as ![image](img:ID); the image itself lives in the imgs store.
+export const IMG_TOKEN = /!\[[^\]\n]*\]\(img:([\w-]{1,60})\)/g;
+export const noteImgs = s => [...String(s || '').matchAll(IMG_TOKEN)].map(m => m[1]);
+export const notePlain = s => String(s || '').replace(IMG_TOKEN, '').replace(/^[ \t]*#{1,3}[ \t]+/gm, '').replace(/\*\*/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 export const linksIn = text => [...String(text || '').matchAll(/\[\[([^\]\n]{1,80})\]\]/g)].map(m => m[1].trim().toLowerCase());
 export const hasPlan = d => !!(d && (d.bias || d.dol || d.levels || d.news || d.plan || d.rule || d.avoid || d.intention || d.routine?.length));
 export const hasReview = d => !!(d && (d.well || d.improve || d.lesson || d.note || d.grade));

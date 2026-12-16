@@ -1,5 +1,5 @@
 // Command palette (Ctrl K, /, or any search button): jump to a trade, note or journal day, or run a command.
-import { mondayOf } from './core.js';
+import { mondayOf, notePlain } from './core.js';
 import { S } from './db.js';
 import { $, $$, esc, icon, fu, uv, tone, pushLayer, closeLayer, relDay, dateLabel, today } from './ui.js';
 import { hasPlan, hasReview, firstLine } from './parts.js';
@@ -46,7 +46,7 @@ function records(act) {
   }
   for (const n of S.notes) out.push(n.kind === 'week'
     ? { g: 'Weekly reviews', ic: 'calendar', t: n.title || 'Week', s: n.focus ? 'Focus: ' + n.focus : '', hay: [n.best, n.worst, n.patterns].join(' '), at: n.updated || 0, run: () => act('week', { week: n.week }) }
-    : { g: 'Notes', ic: 'note', t: n.title || firstLine(n.body, 60) || 'Untitled', s: [n.cat, ...(n.tags || []).map(x => '#' + x)].filter(Boolean).join(' · '), hay: n.body, at: n.updated || 0, run: () => act('note', { id: n.id }) });
+    : { g: 'Notes', ic: 'note', t: n.title || firstLine(notePlain(n.body), 60) || 'Untitled', s: [n.cat, ...(n.tags || []).map(x => '#' + x)].filter(Boolean).join(' · '), hay: n.body, at: n.updated || 0, run: () => act('note', { id: n.id }) });
   for (const d of Object.values(S.days).sort((a, b) => b.date.localeCompare(a.date))) if (hasPlan(d) || hasReview(d)) out.push({
     g: 'Journal days', ic: 'journal', t: dateLabel(d.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
     s: firstLine(d.lesson || d.plan || d.well || d.improve || d.note || (d.bias ? 'Bias ' + d.bias : ''), 80),

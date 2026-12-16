@@ -1,5 +1,5 @@
 // Small renderers shared by several pages.
-import { rOf, usdOf, outcome, stats, mondayOf, addDays, parseYmd, hasPlan, hasReview, MARKETS, isOpen, wallTime, partsIn } from './core.js';
+import { rOf, usdOf, outcome, stats, mondayOf, addDays, parseYmd, hasPlan, hasReview, MARKETS, isOpen, wallTime, partsIn, notePlain } from './core.js';
 import { S, cfg } from './db.js';
 import { esc, fR, f$, fu, uv, tone, icon, relDay, today, timeIn, countdown } from './ui.js';
 
@@ -76,7 +76,7 @@ export function journalFeed() {
   }
   for (const n of S.notes) items.push({
     kind: n.kind === 'week' ? 'Weekly review' : n.cat || 'Note', ic: n.kind === 'week' ? 'calendar' : 'note',
-    title: n.title || firstLine(n.body) || 'Untitled', date: n.date || n.week || '', at: n.updated || 0,
+    title: n.title || firstLine(notePlain(n.body)) || 'Untitled', date: n.date || n.week || '', at: n.updated || 0,
     act: n.kind === 'week' ? `data-act="week" data-week="${n.week}"` : `data-act="note" data-id="${esc(n.id)}"`,
   });
   return items.sort((a, b) => b.at - a.at);
