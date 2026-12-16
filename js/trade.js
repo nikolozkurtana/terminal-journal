@@ -369,30 +369,37 @@ export function viewer(imgs, i = 0, { onDraw } = {}) {
 }
 
 // =================== drawing ===================
-// Resolves with a new JPEG data URL, or null when cancelled / nothing drawn.
-export function draw(src) {
+// Resolves with a new JPEG data URL, or null when cancelled / nothing drawn. `strokes` reopens an earlier drawing
+// over its untouched picture; onStrokes gets the final strokes so they can be kept and edited again later.
+const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+export function draw(src, { strokes: init = [], onStrokes } = {}) {
   return new Promise(resolve => {
     const COLORS = ['#ff5468', '#2fe6a0', '#22d3ee', '#fbbf24', '#a45cff', '#ffffff'];
-    const TOOLS = [['hand', 'Pan'], ['pen', 'Pen'], ['line', 'Line'], ['level', 'Level'], ['box', 'Zone'], ['arrow', 'Arrow'], ['text', 'Text']];
-    let tool = 'pen', color = COLORS[0], width = 1, strokes = [], redo = [], cur = null, result = null;
+    const TOOLS = [['hand', 'Pan · Space'], ['pen', 'Pen · P'], ['marker', 'Highlighter · H'], ['line', 'Line · L'], ['level', 'Level · V'], ['box', 'Zone · Z'], ['arrow', 'Arrow · A'], ['text', 'Text · T'], ['eraser', 'Eraser · E']];
+    const KEYS = { p: 'pen', h: 'marker', l: 'line', v: 'level', z: 'box', a: 'arrow', t: 'text', e: 'eraser' };
+    let tool = 'pen', color = COLORS[0], width = 1, strokes = init.map(s => ({ ...s, p: s.p.map(q => [...q]) })), past = [], future = [], cur = null, result = null, erased = false, edited = false;
     const L = pushLayer(`<div class="viewer"><div class="vbar">
       <button class="btn sm" data-close>Cancel</button>
-      <div class="seg sm" id="tools" style="flex:none">${TOOLS.map(([k, l]) => `<button class="${k === tool ? 'on' : ''}" data-tool="${k}" aria-label="${l}" title="${l}">${icon(k === 'hand' ? 'orbit' : k, 16)}</button>`).join('')}</div>
+      <div class="seg sm" id="tools" style="flex:none">${TOOLS.map(([k, l]) => `<button class="${k === tool ? 'on' : ''}" data-tool="${k}" aria-label="${l}" data-tip="${l}">${icon(k === 'hand' ? 'orbit' : k, 16)}</button>`).join('')}</div>
       <div style="display:flex;gap:6px" id="cols">${COLORS.map(c => `<button class="sw ${c === color ? 'on' : ''}" data-col="${c}" style="background:${c}" aria-label="Colour"></button>`).join('')}</div>
       <div class="seg sm" id="wd" style="flex:none">${[[0.6, 'S'], [1, 'M'], [1.8, 'L']].map(([v, l]) => `<button class="${v === width ? 'on' : ''}" data-w="${v}">${l}</button>`).join('')}</div>
       <span class="sp"></span>
-      <button class="btn icon sm ghost" id="un" aria-label="Undo">${icon('undo', 16)}</button><button class="btn icon sm ghost" id="re" aria-label="Redo">${icon('redo', 16)}</button>
+      <button class="btn icon sm ghost" id="un" aria-label="Undo" data-tip="Undo · Ctrl Z">${icon('undo', 16)}</button><button class="btn icon sm ghost" id="re" aria-label="Redo" data-tip="Redo · Ctrl Shift Z">${icon('redo', 16)}</button>
+      <button class="btn sm ghost" id="clr">Clear</button>
       <button class="btn sm pri" id="dn">Done</button></div>
       <div class="vstage" id="ds"><canvas id="dc"></canvas></div></div>`, { onClose: () => resolve(result) });
-    L.guard = () => !strokes.length || result !== null || confirm('Discard your drawing?');
-    const cv = $('#dc', L.el), ctx = cv.getContext('2d'), im = new Image();
+    L.guard = () => !edited || result !== null || confirm('Discard your drawing?');
+    const cv = $('#dc', L.el), ctx = cv.getContext('2d'), im = new Image(), stage = $('#ds', L.el);
+    const commit = () => { past.push(strokes.slice()); future = []; edited = true; };
     const base = () => Math.max(2, Math.max(cv.width, cv.height) / 420);
     const shape = s => {
       const [a, b] = [s.p[0], s.p[s.p.length - 1]], lw = base() * s.w;
       ctx.save(); ctx.strokeStyle = s.c; ctx.fillStyle = s.c; ctx.lineWidth = lw; ctx.lineCap = ctx.lineJoin = 'round';
       ctx.beginPath();
-      if (s.t === 'pen') { s.p.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke(); }
-      else if (s.t === 'line') { ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); }
+      if (s.t === 'pen' || s.t === 'marker') {
+        if (s.t === 'marker') { ctx.globalAlpha = 0.35; ctx.lineWidth = lw * 4.5; ctx.lineCap = 'butt'; }
+        s.p.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke();
+      } else if (s.t === 'line') { ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); }
       else if (s.t === 'level') { ctx.setLineDash([lw * 4, lw * 2.5]); ctx.moveTo(0, b[1]); ctx.lineTo(cv.width, b[1]); ctx.stroke(); }
       else if (s.t === 'box') { ctx.globalAlpha = 0.2; ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); ctx.globalAlpha = 1; ctx.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); }
       else if (s.t === 'arrow') {
@@ -405,34 +412,72 @@ export function draw(src) {
       }
       ctx.restore();
     };
-    const paint = () => { ctx.drawImage(im, 0, 0); strokes.forEach(shape); if (cur) shape(cur); };
+    const hit = (s, q) => { // is point q on stroke s? (for the eraser)
+      const lw = base() * s.w, r = base() * 4 + lw * (s.t === 'marker' ? 2.3 : 0.5), [a, b] = [s.p[0], s.p[s.p.length - 1]];
+      if (s.t === 'pen' || s.t === 'marker') return s.p.some((p, i) => segD(q, i ? s.p[i - 1] : p, p) < r);
+      if (s.t === 'line' || s.t === 'arrow') return segD(q, a, b) < r;
+      if (s.t === 'level') return Math.abs(q[1] - b[1]) < r;
+      if (s.t === 'box') return q[0] > Math.min(a[0], b[0]) - r && q[0] < Math.max(a[0], b[0]) + r && q[1] > Math.min(a[1], b[1]) - r && q[1] < Math.max(a[1], b[1]) + r;
+      if (s.t === 'text') { ctx.font = `600 ${lw * 7}px Inter, system-ui, sans-serif`; const w = ctx.measureText(s.text).width; return q[0] > a[0] - r && q[0] < a[0] + w + r && Math.abs(q[1] - a[1]) < lw * 4 + r; }
+      return false;
+    };
+    const erase = (x, y) => { for (let i = strokes.length - 1; i >= 0; i--) if (hit(strokes[i], [x, y])) { if (!erased) { commit(); erased = true; } strokes = strokes.filter((_, j) => j !== i); paint(); return; } };
+    const paint = () => { ctx.clearRect(0, 0, cv.width, cv.height); ctx.drawImage(im, 0, 0); strokes.forEach(shape); if (cur) shape(cur); };
+    // text goes in where you click, typed straight onto the chart
+    const label = (x, y) => {
+      const r = cv.getBoundingClientRect(), k = r.width / cv.width, sr = stage.getBoundingClientRect(), fs = base() * width * 7 * k;
+      const inp = Object.assign(document.createElement('input'), { className: 'dtext', maxLength: 60, placeholder: 'Label', spellcheck: false });
+      Object.assign(inp.style, { left: r.left - sr.left + x * k + 'px', top: r.top - sr.top + y * k - fs * 0.75 + 'px', fontSize: Math.max(12, fs) + 'px', color: color });
+      stage.append(inp); setTimeout(() => inp.focus(), 0);
+      let done = false;
+      const end = ok => { if (done) return; done = true; const v = inp.value.trim(); inp.remove(); if (ok && v) { commit(); strokes.push({ t: 'text', c: color, w: width, p: [[x, y]], text: v }); paint(); } };
+      inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); };
+      inp.onblur = () => end(true);
+    };
     let pz;
     im.onload = () => {
       cv.width = im.naturalWidth; cv.height = im.naturalHeight; paint();
-      pz = panzoom($('#ds', L.el), cv, cv.width, cv.height, (phase, x, y) => {
+      pz = panzoom(stage, cv, cv.width, cv.height, (phase, x, y) => {
         if (phase === 'down') {
           if (tool === 'hand') return false;
-          if (tool === 'text') { const text = prompt('Label'); if (text) { strokes.push({ t: 'text', c: color, w: width, p: [[x, y]], text: text.slice(0, 60) }); redo = []; paint(); } return false; }
+          if (tool === 'text') { label(x, y); return false; }
+          if (tool === 'eraser') { erased = false; erase(x, y); return true; }
           cur = { t: tool, c: color, w: width, p: [[x, y]] }; return true;
         }
-        if (phase === 'move' && cur) { if (cur.t === 'pen') cur.p.push([x, y]); else cur.p[1] = [x, y]; paint(); }
-        if (phase === 'up' && cur) { if (cur.p.length > 1 || cur.t === 'level') { if (cur.p.length === 1) cur.p.push(cur.p[0]); strokes.push(cur); redo = []; } cur = null; paint(); }
+        if (tool === 'eraser') { if (phase === 'move') erase(x, y); return true; }
+        if (phase === 'move' && cur) { if (cur.t === 'pen' || cur.t === 'marker') cur.p.push([x, y]); else cur.p[1] = [x, y]; paint(); }
+        if (phase === 'up' && cur) { if (cur.p.length > 1 || cur.t === 'level') { if (cur.p.length === 1) cur.p.push(cur.p[0]); commit(); strokes.push(cur); } cur = null; paint(); }
         if (phase === 'cancel') { cur = null; paint(); }
         return true;
       });
       pz.fit();
     };
     im.src = src;
+    const setTool = k => { tool = k; $$('#tools button', L.el).forEach(x => x.classList.toggle('on', x.dataset.tool === k)); stage.dataset.tool = k; };
+    const undo = () => { if (past.length) { future.push(strokes); strokes = past.pop(); edited = true; paint(); } };
+    const redo = () => { if (future.length) { past.push(strokes); strokes = future.pop(); edited = true; paint(); } };
+    setTool(tool);
     L.el.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.tool) { tool = b.dataset.tool; $$('#tools button', L.el).forEach(x => x.classList.toggle('on', x === b)); }
+      if (b.dataset.tool) setTool(b.dataset.tool);
       if (b.dataset.col) { color = b.dataset.col; $$('#cols button', L.el).forEach(x => x.classList.toggle('on', x === b)); }
       if (b.dataset.w) { width = +b.dataset.w; $$('#wd button', L.el).forEach(x => x.classList.toggle('on', x === b)); }
-      if (b.id === 'un' && strokes.length) { redo.push(strokes.pop()); paint(); }
-      if (b.id === 're' && redo.length) { strokes.push(redo.pop()); paint(); }
-      if (b.id === 'dn') { result = strokes.length ? cv.toDataURL('image/jpeg', 0.88) : null; L.guard = null; pz?.stop(); closeLayer(); }
+      if (b.id === 'un') undo();
+      if (b.id === 're') redo();
+      if (b.id === 'clr' && strokes.length) { commit(); strokes = []; paint(); }
+      if (b.id === 'dn') {
+        result = strokes.length || init.length ? cv.toDataURL('image/jpeg', 0.9) : null;
+        onStrokes?.(strokes); L.guard = null; pz?.stop(); closeLayer();
+      }
     });
-    const key = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $(e.shiftKey ? '#re' : '#un', L.el).click(); } };
+    const key = e => {
+      if (e.target.closest?.('input')) return;
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+      else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); }
+      else if (!e.ctrlKey && !e.metaKey && !e.altKey && KEYS[k]) setTool(KEYS[k]);
+      else if (k === ' ' && tool !== 'hand') { e.preventDefault(); const was = tool; setTool('hand'); addEventListener('keyup', function up(ev) { if (ev.key === ' ') { removeEventListener('keyup', up); setTool(was); } }); }
+    };
     addEventListener('keydown', key);
     const prevClose = L.onClose; L.onClose = () => { removeEventListener('keydown', key); pz?.stop(); prevClose(); };
   });

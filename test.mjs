@@ -85,6 +85,24 @@ const nb = '## Setup\nLook here ![image](img:nimg-a1)\n\n\n\n![x](img:nimg-b2) *
 assert.deepStrictEqual(J.noteImgs(nb), ['nimg-a1', 'nimg-b2']);
 assert.strictEqual(J.notePlain(nb), 'Setup\nLook here\n\n done');
 assert.deepStrictEqual(J.noteImgs('![image](img:../x)'), []);
+// note blocks: every kind survives a round trip, old plain notes still read, inline marks render safely
+const doc = ['# Title', 'Plain **bold** *it* ~~gone~~ `c` ==hl== =={blue}b== {red}r{/} [[Order Blocks]] [site](https://x.com/a?b=1&c=2)', '- one',
+  '  1. nested', '- [ ] open', '- [x] done', '+ Toggle', '  hidden child', '> quote', '!> ⚠️ careful', '---', '```js', 'const a = 1;', '  indented', '```',
+  '| A | B |', '| --- | --- |', '| 1 | x\\|y |', '![chart|60](img:nimg-1)', '![image](img:nimg-2)', '\\- not a list', '', '## End'].join('\n');
+const bl = J.mdToBlocks(doc);
+assert.deepStrictEqual(bl.map(b => b.t), ['h1', 'p', 'ul', 'ol', 'todo', 'todo', 'toggle', 'p', 'quote', 'callout', 'hr', 'code', 'table', 'img', 'img', 'p', 'p', 'h2']);
+assert.deepStrictEqual([bl[3].ind, bl[7].ind, bl[5].on, bl[9].ic, bl[11].x, bl[11].lang], [1, 1, true, '⚠️', 'const a = 1;\n  indented', 'js']);
+assert.deepStrictEqual(bl[12].rows, [['A', 'B'], ['1', 'x|y']]);
+assert.deepStrictEqual([bl[13].x, bl[13].w, bl[14].x, bl[14].w, bl[15].x], ['chart', 60, '', 100, '- not a list']);
+assert.deepStrictEqual(J.mdToBlocks(J.blocksToMd(bl)), bl);
+assert.deepStrictEqual(J.noteImgs(J.blocksToMd(bl)), ['nimg-1', 'nimg-2']);
+assert.deepStrictEqual(J.linksIn(J.blocksToMd(bl)), ['order blocks']);
+assert.strictEqual(J.mdToBlocks('  x\n      deep')[1].ind, 1); // indent never skips a level
+const ih = J.inlineHtml('**b** *i* `<b>` [[A & B]] [x](https://e.com/?q="1") [y](javascript:alert(1)) <img src=x> =={red}m== {blue}t{/}');
+assert.ok(ih.includes('<b>b</b>') && ih.includes('<i>i</i>') && ih.includes('<code>&lt;b&gt;</code>') && ih.includes('data-note="A &amp; B"'));
+assert.ok(ih.includes('href="https://e.com/?q=&quot;1&quot;"') && !ih.includes('href="javascript') && ih.includes('&lt;img') && !ih.includes('<img'));
+assert.ok(ih.includes('<mark data-c="red">m</mark>') && ih.includes('<span data-tc="blue">t</span>'));
+assert.strictEqual(J.notePlain('- [ ] **Wait** for [[Liquidity]]\n!> 💡 ==Patience== pays\n| a | b |\n| --- | --- |\n```\ncode\n```'), 'Wait for Liquidity\nPatience pays\na  b\n\ncode');
 
 // Gemini: newest stable Flash first, a model out of quota hands over to the next, a bad key stops at once
 const LS = new Map();

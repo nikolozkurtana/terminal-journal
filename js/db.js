@@ -61,7 +61,7 @@ const tx = (stores, mode, fn) => open().then(d => new Promise((res, rej) => {
 }));
 const all = s => tx(s, 'readonly', o => o.getAll());
 export const getImg = id => tx('imgs', 'readonly', o => o.get(id));
-export const putImg = (id, data) => tx('imgs', 'readwrite', o => o.put({ id, data, tf: '' }));
+export const putImg = (id, data, extra = {}) => tx('imgs', 'readwrite', o => o.put({ id, data, tf: '', ...extra })); // extra: { orig, strokes } keeps a drawing editable
 export const delImg = id => tx('imgs', 'readwrite', o => o.delete(id));
 
 // ---------- state ----------

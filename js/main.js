@@ -75,6 +75,7 @@ function act(k, d = {}) {
     case 'new-note': return openNote(null, d.cat ? { cat: d.cat } : {});
     case 'trade': return openTrade(d.id);
     case 'note': return openNote(d.id);
+    case 'notes': return openNote();
     case 'week': return openWeek(d.week || mondayOf(today()));
     case 'profile': return openProfile();
     case 'palette': return topLayer()?.el.classList.contains('pal-l') ? closeLayer() : openPalette(act);

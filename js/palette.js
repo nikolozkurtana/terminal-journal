@@ -8,6 +8,7 @@ const go = (act, path) => () => act('go', { path });
 const commands = act => [
   { ic: 'plus', t: 'Log a trade', k: 'N', run: () => act('new-trade') },
   { ic: 'note', t: 'New note', run: () => act('new-note') },
+  { ic: 'book', t: 'Notes', s: 'Your notes workspace', run: () => act('notes') },
   { ic: 'sun', t: 'Today’s journal', s: 'Plan before, review after', run: () => act('day') },
   { ic: 'calendar', t: 'Weekly review', s: 'This week', run: () => act('week', { week: mondayOf(today()) }) },
   { ic: 'share', t: 'Share this week', s: 'A card with your week’s numbers', run: () => act('share-week') },

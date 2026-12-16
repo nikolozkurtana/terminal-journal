@@ -136,7 +136,86 @@ export function sessionAt(date, time) {
 // Pictures sit in a note's text as ![image](img:ID); the image itself lives in the imgs store.
 export const IMG_TOKEN = /!\[[^\]\n]*\]\(img:([\w-]{1,60})\)/g;
 export const noteImgs = s => [...String(s || '').matchAll(IMG_TOKEN)].map(m => m[1]);
-export const notePlain = s => String(s || '').replace(IMG_TOKEN, '').replace(/^[ \t]*#{1,3}[ \t]+/gm, '').replace(/\*\*/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+const TC = 'gray|red|yellow|green|blue|purple';
+export const notePlain = s => String(s || '').replace(/^[ \t]*```.*$/gm, '').replace(IMG_TOKEN, '')
+  .replace(/^[ \t]*\|[\s:|-]*-[\s:|-]*\|?[ \t]*$/gm, '')
+  .replace(/^[ \t]*(?:#{1,3}[ \t]+|[-*•][ \t]+(?:\[[ xX]\][ \t]?)?|\d{1,3}[.)][ \t]+|\+[ \t]+|!>[ \t]*\S+[ \t]?|>[ \t]?|\\|(?:-{3,}|_{3,}|\*{3,})[ \t]*$)/gm, '')
+  .replace(/^[ \t]*\|(.*?)\|?[ \t]*$/gm, (m, r) => r.split('|').map(c => c.trim()).join('  '))
+  .replace(/<br>/g, ' ').replace(/<\/?u>/g, '').replace(/\[\[([^\]\n]{1,80})\]\]/g, '$1').replace(/\[([^\]\n]+)\]\(https?:[^)\s]+\)/g, '$1')
+  .replace(new RegExp(`==\\{(?:${TC})\\}|==|~~|\\*\\*|\`|\\{(?:${TC})\\}|\\{\\/\\}`, 'g'), '').replace(/(^|[^\w*])\*([^*\n]+)\*/g, '$1$2')
+  .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+
+// A note is a list of blocks, one per line: "# h1", "- list", "1. list", "- [ ] to-do", "+ toggle", "> quote",
+// "!> 💡 callout", "---", ```code```, "| table |", "![caption|60](img:ID)"; two spaces of indent per nesting level.
+const clampW = w => Math.max(20, Math.min(100, Math.round(w)));
+const cellsOf = r => r.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
+export function mdToBlocks(md) {
+  const L = String(md ?? '').replace(/\r\n?/g, '\n').split('\n'), out = [];
+  for (let i = 0; i < L.length; i++) {
+    const raw = L[i], ws = raw.match(/^[ \t]*/)[0], s = raw.slice(ws.length), prev = out[out.length - 1];
+    const ind = Math.min(Math.floor(ws.replace(/\t/g, '    ').length / 2), prev ? prev.ind + 1 : 0, 8);
+    let m;
+    if ((m = s.match(/^```\s*([\w+#.-]*)\s*$/))) {
+      const code = [];
+      while (++i < L.length && !/^\s*```\s*$/.test(L[i])) code.push(L[i].startsWith(ws) ? L[i].slice(ws.length) : L[i]);
+      out.push({ t: 'code', ind, x: code.join('\n'), lang: m[1] });
+    } else if (s.startsWith('|')) {
+      const rows = [];
+      for (; i < L.length && L[i].trim().startsWith('|'); i++) if (!/^\|[\s:|-]*-[\s:|-]*\|?$/.test(L[i].trim())) rows.push(cellsOf(L[i]));
+      i--;
+      const w = Math.max(...rows.map(r => r.length));
+      out.push({ t: 'table', ind, rows: rows.map(r => [...r, ...Array(w - r.length).fill('')]) });
+    } else if ((m = s.match(/^!\[([^\]\n]*)\]\(img:([\w-]{1,60})\)\s*$/))) {
+      const [, cap, w] = m[1].match(/^(.*?)(?:\|(\d{2,3}))?$/);
+      out.push({ t: 'img', ind, img: m[2], x: cap === 'image' ? '' : cap, w: w ? clampW(+w) : 100 });
+    } else if ((m = s.match(/^(#{1,3})\s+(.*)$/))) out.push({ t: 'h' + m[1].length, ind, x: m[2] });
+    else if ((m = s.match(/^[-*•]\s+\[([ xX])\]\s?(.*)$/))) out.push({ t: 'todo', ind, x: m[2], on: m[1] !== ' ' });
+    else if ((m = s.match(/^[-*•]\s+(.*)$/))) out.push({ t: 'ul', ind, x: m[1] });
+    else if ((m = s.match(/^\d{1,3}[.)]\s+(.*)$/))) out.push({ t: 'ol', ind, x: m[1] });
+    else if ((m = s.match(/^\+\s+(.*)$/))) out.push({ t: 'toggle', ind, x: m[1] });
+    else if ((m = s.match(/^!>\s*(\S+)\s?(.*)$/))) out.push({ t: 'callout', ind, ic: m[1], x: m[2] });
+    else if ((m = s.match(/^>\s?(.*)$/))) out.push({ t: 'quote', ind, x: m[1] });
+    else if (/^(-{3,}|_{3,}|\*{3,})$/.test(s)) out.push({ t: 'hr', ind });
+    else out.push({ t: 'p', ind: s ? ind : 0, x: s.startsWith('\\') ? s.slice(1) : s });
+  }
+  return out.length ? out : [{ t: 'p', ind: 0, x: '' }];
+}
+const ESC_P = /^(\s|#{1,3}\s|[-*•+]\s|\d{1,3}[.)]\s|>|!>|```|\||!\[|\\|(-{3,}|_{3,}|\*{3,})$)/; // a paragraph that would read back as another block
+export function blocksToMd(bs) {
+  return bs.map(b => {
+    const p = '  '.repeat(b.ind || 0), x = String(b.x ?? '').replace(/\n/g, '<br>');
+    switch (b.t) {
+      case 'h1': case 'h2': case 'h3': return p + '#'.repeat(+b.t[1]) + ' ' + x;
+      case 'ul': return p + '- ' + x;
+      case 'ol': return p + '1. ' + x;
+      case 'todo': return p + `- [${b.on ? 'x' : ' '}] ` + x;
+      case 'toggle': return p + '+ ' + x;
+      case 'quote': return p + '> ' + x;
+      case 'callout': return p + '!> ' + (b.ic || '💡') + ' ' + x;
+      case 'hr': return p + '---';
+      case 'code': return p + '```' + (b.lang || '') + '\n' + String(b.x ?? '').split('\n').map(l => p + l).join('\n') + '\n' + p + '```';
+      case 'img': return p + `![${x.replace(/<br>/g, ' ').replace(/[[\]|]/g, ' ').trim()}${b.w && b.w < 100 ? '|' + clampW(b.w) : ''}](img:${b.img})`;
+      case 'table': {
+        const rows = b.rows?.length ? b.rows : [['']], row = r => p + '| ' + r.map(c => String(c ?? '').replace(/\|/g, '\\|').replace(/\n/g, '<br>')).join(' | ') + ' |';
+        return [row(rows[0]), p + '|' + rows[0].map(() => ' --- ').join('|') + '|', ...rows.slice(1).map(row)].join('\n');
+      }
+      default: return p + (x && ESC_P.test(x) ? '\\' : '') + x;
+    }
+  }).join('\n');
+}
+// Inline marks → HTML for the editor: **bold** *italic* ~~strike~~ `code` <u>under</u> ==mark== =={blue}mark== {red}text{/} [[note]] [text](https://…)
+const escH = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export function inlineHtml(md) {
+  const code = [];
+  const s = escH(md).replace(/`([^`\n]+)`/g, (m, c) => `\u0000${code.push(c) - 1}\u0000`)
+    .replace(/&lt;br&gt;/g, '<br>').replace(/&lt;u&gt;(.+?)&lt;\/u&gt;/g, '<u>$1</u>')
+    .replace(/\[\[([^\]\n]{1,80})\]\]/g, '<a class="nl" data-note="$1" contenteditable="false">$1</a>')
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a class="xl" href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*(?!\s)([^*\n]+?)\*(?!\*)/g, '$1<i>$2</i>').replace(/~~(.+?)~~/g, '<s>$1</s>')
+    .replace(new RegExp(`==(?:\\{(${TC})\\})?(.+?)==`, 'g'), (m, c, x) => `<mark data-c="${c || 'yellow'}">${x}</mark>`)
+    .replace(new RegExp(`\\{(${TC})\\}(.+?)\\{\\/\\}`, 'g'), '<span data-tc="$1">$2</span>');
+  return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${code[i]}</code>`);
+}
 export const linksIn = text => [...String(text || '').matchAll(/\[\[([^\]\n]{1,80})\]\]/g)].map(m => m[1].trim().toLowerCase());
 export const hasPlan = d => !!(d && (d.bias || d.dol || d.levels || d.news || d.plan || d.rule || d.avoid || d.intention || d.routine?.length));
 export const hasReview = d => !!(d && (d.well || d.improve || d.lesson || d.note || d.grade));

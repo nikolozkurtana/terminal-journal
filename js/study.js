@@ -259,10 +259,10 @@ const UNF = ' unfiled'; // folder names are trimmed, so this can't clash with on
 const words = s => (notePlain(s).match(/\S+/g) || []).length;
 const inFolder = (n, f) => (f === UNF ? !cfg.categories.includes(n.cat) : n.cat === f);
 const allNotes = () => S.notes.filter(n => n.kind !== 'week').sort((a, b) => (b.updated || 0) - (a.updated || 0));
-const card = n => { const pic = noteImgs(n.body)[0]; return `<button class="nc" data-act="note" data-id="${esc(n.id)}" draggable="true">${n.pinned ? `<span class="pin">${icon('pin', 13)}<span class="sr">Pinned</span></span>` : ''}
+const card = n => { const pic = n.cover?.startsWith('img:') ? n.cover.slice(4) : noteImgs(n.body)[0]; return `<button class="nc" data-act="note" data-id="${esc(n.id)}" draggable="true">${n.pinned ? `<span class="pin">${icon('pin', 13)}<span class="sr">Pinned</span></span>` : ''}
   ${pic ? `<span class="nc-img" data-nimg="${esc(pic)}"></span>` : ''}
   <div class="nc-m"><span style="display:flex;align-items:center;gap:7px"><span class="dotc" style="--c:${cfg.categories.includes(n.cat) ? catColor(n.cat, cfg.categories) : 'var(--t3)'}"></span>${esc(cfg.categories.includes(n.cat) ? n.cat : 'Unfiled')}</span></div>
-  <h4>${esc(n.title || 'Untitled')}</h4><p>${esc(notePlain(n.body).slice(0, 400)) || '<span class="t3">Empty note</span>'}</p>
+  <h4>${n.icon ? `<span aria-hidden="true">${esc(n.icon)}</span> ` : ''}${esc(n.title || 'Untitled')}</h4><p>${esc(notePlain(n.body).slice(0, 400)) || '<span class="t3">Empty note</span>'}</p>
   <div class="nc-m" style="margin-top:10px"><span>${words(n.body)} words${n.tags?.length ? ' · ' + n.tags.slice(0, 3).map(t => '#' + esc(t)).join(' ') : ''}</span>
     <span>${n.updated ? esc(relDay(ymd(new Date(n.updated)))) : ''}</span></div></button>`; };
 const SHOW = 6; // per folder on the overview; the rest are one click away
@@ -357,7 +357,7 @@ export default {
     root = el;
     el.innerHTML = `<div class="pg ${cfg.look?.glide === false ? '' : 'glide'}">
       <header class="ph"><div><h1>Study room</h1><p>Your playbook, your notes and an hour of deep work.</p></div>
-        <div class="ph-r"><button class="btn ac" data-act="new-note" data-cat="${esc(cat)}">${icon('plus', 15, 2.2)} New note</button>
+        <div class="ph-r"><button class="btn" data-act="notes">${icon('book', 15)} Open notes</button><button class="btn ac" data-act="new-note" data-cat="${esc(cat)}">${icon('plus', 15, 2.2)} New note</button>
           <button class="av" data-act="profile" aria-label="Profile">${esc(initials(cfg.name))}</button></div></header>
       <div class="study">
         <section aria-label="Notes">
