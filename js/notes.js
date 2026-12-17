@@ -5,7 +5,7 @@ import { linksIn, notePlain, noteImgs, IMG_TOKEN, ymd } from './core.js';
 import { S, cfg, saveCfg, saveNote, deleteNote, getImg, putImg, download } from './db.js';
 import { $, $$, esc, icon, sheet, pushLayer, closeLayer, topLayer, toast, uid, relDay, compress, go } from './ui.js';
 import { catColor } from './parts.js';
-import { mountEditor, popMenu, menuOpen, EMOJI, picOf, setPic } from './editor.js';
+import { mountEditor, popMenu, menuOpen, EMOJI, picOf, setPic, pickColor } from './editor.js';
 import { aiKey, askJSON } from './ai.js';
 import { openProfile } from './profile.js';
 
@@ -68,6 +68,13 @@ export async function moveNote(id, folder) {
 }
 
 // ---------- page furniture ----------
+// Page colours: the sky (the app's own background), dark tints, two light papers, or any colour. A note's own `bg` beats cfg.noteBg.
+const PAGE = [['sky', '', 'Sky'], ['graphite', '#18181c', 'Graphite'], ['ink', '#09090b', 'Ink'], ['midnight', '#0d1424', 'Midnight'], ['navy', '#14203d', 'Navy'], ['slate', '#1c232c', 'Slate'],
+  ['forest', '#0f1f19', 'Forest'], ['olive', '#1d2013', 'Olive'], ['espresso', '#211813', 'Espresso'], ['wine', '#250f1b', 'Wine'], ['plum', '#1e1429', 'Plum'], ['sepia', '#efe6d4', 'Sepia'], ['paper', '#f6f5f1', 'Paper']];
+const isHex = c => /^#[0-9a-f]{6}$/i.test(c);
+const pageKey = n => n.bg || cfg.noteBg || 'sky';
+const pageOf = n => { const k = pageKey(n), p = PAGE.find(x => x[0] === k); return p ? p[1] : isHex(k) ? k : ''; };
+const isLight = h => { const v = parseInt(h.slice(1), 16); return 0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255) > 140; };
 const COVERS = [
   'linear-gradient(120deg,#120c2c 0%,#33197a 42%,#7c5cff 72%,#22d3ee 118%)',
   'radial-gradient(ellipse at 28% 130%,#ff7a1a66,transparent 58%),linear-gradient(160deg,#0b0b18,#24123f 60%,#5b1f6e)',
@@ -243,6 +250,7 @@ function paint() {
 function head() { // everything above the text that a property change can touch
   const n = W.n, el = W.el;
   el.dataset.wide = n.wide ? 1 : 0; el.dataset.font = n.font || ''; el.dataset.lock = n.locked ? 1 : 0;
+  const pg = pageOf(n), main = $('.npg', el); main.style.setProperty('--pbg', pg || 'transparent'); main.dataset.light = pg && isLight(pg) ? 1 : 0;
   q('#nwt').contentEditable = n.locked ? 'false' : 'plaintext-only';
   const ic = q('#nwi'); ic.hidden = !n.icon; ic.textContent = n.icon || '';
   $('[data-w="add-icon"]', el).hidden = !!n.icon; $('[data-w="add-cover"]', el).hidden = !!n.cover; q('#nwadd').hidden = !!(n.icon && n.cover) || !!n.locked;
@@ -418,11 +426,17 @@ function moreMenu(r) {
   pick([{ sec: 'Page' }, { k: 'wide', label: 'Full width', glyph: icon('columns', 15), on: !!n.wide },
     { k: 'font:', label: 'Default font', glyph: ag('var(--sans)'), on: !n.font }, { k: 'font:serif', label: 'Serif', glyph: ag('Georgia,serif'), on: n.font === 'serif' }, { k: 'font:mono', label: 'Mono', glyph: ag('var(--mono)'), on: n.font === 'mono' },
     { k: 'lock', label: n.locked ? 'Unlock page' : 'Lock page', sub: n.locked ? '' : 'Read it without changing it by accident', glyph: icon(n.locked ? 'unlock' : 'lock', 15) },
+    { sec: 'Page colour' }, { grid: [...PAGE.map(([k, v, l]) => ({ k: 'bg', c: k, html: `<span class="nm-sw ${k}" style="background:${v}"></span>`, title: l, on: pageKey(n) === k })),
+      ...(isHex(pageKey(n)) ? [{ k: 'bg', c: pageKey(n), html: `<span class="nm-sw" style="background:${pageKey(n)}"></span>`, title: pageKey(n), on: true }] : []),
+      { k: 'bg', c: '+', html: '<span class="nm-a nm-any"></span>', title: 'Any colour' }], cols: 7 },
+    { k: 'bg-all', label: 'Use this colour on every page', sub: 'Pages you coloured yourself keep their colour', glyph: icon('copy', 15), on: !!cfg.noteBg && pageKey(n) === cfg.noteBg },
     { sec: 'Note' }, { k: 'dup', label: 'Duplicate', glyph: icon('copy', 15) }, { k: 'copy', label: 'Copy as Markdown', glyph: icon('note', 15) },
     { k: 'md', label: 'Download as Markdown', glyph: icon('download', 15) }, { k: 'print', label: 'Print or save as PDF', glyph: icon('print', 15) },
     { k: 'del', label: 'Delete note', glyph: icon('trash', 15), danger: true }], r, it => {
     const k = it.k;
     if (k === 'wide') return meta({ wide: !n.wide });
+    if (k === 'bg') return it.c === '+' ? pickColor(pageOf(n) || '#18181c', c => meta({ bg: c })) : meta({ bg: it.c });
+    if (k === 'bg-all') { cfg.noteBg = pageKey(n) === 'sky' ? '' : pageKey(n); saveCfg(); meta({ bg: '' }); return toast('Every page now uses this colour'); }
     if (k.startsWith('font:')) return meta({ font: k.slice(5) });
     if (k === 'lock') { meta({ locked: !n.locked }); return toast(n.locked ? 'Locked. Click the Locked button to edit again' : 'Unlocked'); }
     if (k === 'dup') return duplicate();
@@ -443,7 +457,7 @@ async function duplicate() {
   const n = W.n; let body = W.ed.md();
   for (const id of new Set(noteImgs(body))) { // copies of the pictures, so drawing on one doesn't change the other
     const r = await getImg(id); if (!r) continue;
-    const nid = 'nimg-' + uid(); await putImg(nid, r.data, r.orig ? { orig: r.orig, strokes: r.strokes } : {});
+    const nid = 'nimg-' + uid(), { id: _, data, ...rest } = r; await putImg(nid, data, rest); // the copy keeps its drawing editable
     body = body.split(`(img:${id})`).join(`(img:${nid})`);
   }
   const c = { ...n, id: uid(), title: `${titleText() || 'Untitled'} (copy)`, body, tags: [...n.tags], pinned: false, created: undefined, updated: undefined };

@@ -101,7 +101,12 @@ assert.strictEqual(J.mdToBlocks('  x\n      deep')[1].ind, 1); // indent never s
 const ih = J.inlineHtml('**b** *i* `<b>` [[A & B]] [x](https://e.com/?q="1") [y](javascript:alert(1)) <img src=x> =={red}m== {blue}t{/}');
 assert.ok(ih.includes('<b>b</b>') && ih.includes('<i>i</i>') && ih.includes('<code>&lt;b&gt;</code>') && ih.includes('data-note="A &amp; B"'));
 assert.ok(ih.includes('href="https://e.com/?q=&quot;1&quot;"') && !ih.includes('href="javascript') && ih.includes('&lt;img') && !ih.includes('<img'));
-assert.ok(ih.includes('<mark data-c="red">m</mark>') && ih.includes('<span data-tc="blue">t</span>'));
+assert.ok(ih.includes('<mark data-c="red" style="--mk:#ff5468">m</mark>') && ih.includes('<span data-tc="blue" style="color:#6aa5ff">t</span>'));
+// colours: a name or any #rrggbb; nothing else ever reaches the style attribute
+const ic = J.inlineHtml('{#A1b2C3}x{/} =={teal}y== {#12}z{/} {red;x:1}w{/} {url(x)}v{/}');
+assert.ok(ic.includes('<span data-tc="#A1b2C3" style="color:#A1b2C3">x</span>') && ic.includes('<mark data-c="teal" style="--mk:#2dd4bf">y</mark>'));
+assert.strictEqual(ic.match(/data-tc=/g).length, 1);
+assert.strictEqual(J.notePlain('{#a1b2c3}x{/} =={pink}y== {lime}z{/}'), 'x y z');
 assert.strictEqual(J.notePlain('- [ ] **Wait** for [[Liquidity]]\n!> 💡 ==Patience== pays\n| a | b |\n| --- | --- |\n```\ncode\n```'), 'Wait for Liquidity\nPatience pays\na  b\n\ncode');
 
 // Gemini: newest stable Flash first, a model out of quota hands over to the next, a bad key stops at once

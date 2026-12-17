@@ -2,10 +2,11 @@
 // tables, pictures, dividers) you can type into, turn into another kind, drag, indent and select, like a modern docs app.
 // "/" opens the block menu, "[[" or "@" links a note, Markdown shortcuts work as you type, pictures paste straight in.
 // The document is stored as Markdown-like text (mdToBlocks in core.js), so search, links and backups keep working.
-import { mdToBlocks, blocksToMd, inlineHtml } from './core.js';
+import { mdToBlocks, blocksToMd, inlineHtml, NCOL, ncol } from './core.js';
 import { getImg, putImg } from './db.js';
 import { $, $$, esc, icon, toast, compress, uid } from './ui.js';
-import { viewer, draw } from './trade.js';
+import { viewer } from './trade.js';
+import { redraw } from './draw.js';
 
 // kind, label, glyph, search words, Ctrl+Alt digit, Markdown shortcut
 export const TYPES = [
@@ -26,7 +27,6 @@ export const TYPES = [
 const MEDIA = [['img', 'Picture', '🖼', 'image picture photo chart screenshot upload'], ['link', 'Link to note', '↗', 'link note page mention reference'], ['date', 'Today’s date', '📅', 'date today time now']];
 const TEXT = new Set(['p', 'h1', 'h2', 'h3', 'todo', 'ul', 'ol', 'toggle', 'quote', 'callout']);
 const PH = { p: 'Type / for blocks', h1: 'Heading 1', h2: 'Heading 2', h3: 'Heading 3', todo: 'To-do', ul: 'List', ol: 'List', toggle: 'Toggle', quote: 'Quote', callout: 'Callout' };
-export const COLORS = ['gray', 'red', 'yellow', 'green', 'blue', 'purple'];
 export const EMOJI = '💡 ⚠️ 📌 🎯 ✅ ❌ 🔥 🧠 📈 📉 💰 ⏰ 📓 📚 🧭 ⭐ 🚀 🛡️ ⚡ 🔑 🌙 ☀️ 🌌 🪐 🎓 📊 🧩 🔍 ✍️ 🗓️ 🏆 💎 🐂 🐻 🦉 ⚖️ 🎲 🧘 💤 ❗ ❓ ✨ 🔒 📝 📎 🔔 🌊 🏁 🧱 🪙 💵 📍 🍀 👀 💬 🛑 🟢 🔴 🟡 🔵 🟣 ⚪ ⚫'.split(' ');
 
 // ---------- one floating menu at a time (block menus, links, pickers); it gets keys before anything else ----------
@@ -86,6 +86,18 @@ export function popMenu(items, at, { onPick, onClose, input, value = '', filter,
   render(); place();
   return h;
 }
+
+// ---------- colours: the system colour picker, opened from a menu click, plus the last few custom colours ----------
+let picker = null;
+export function pickColor(value, onPick) {
+  picker?.remove();
+  const i = picker = Object.assign(document.createElement('input'), { type: 'color', value });
+  i.style.cssText = 'position:fixed;left:50%;top:30%;width:1px;height:1px;opacity:0;pointer-events:none';
+  document.body.append(i);
+  i.addEventListener('change', () => { i.remove(); const r = recentColors().filter(c => c !== i.value); localStorage.setItem('note-colors', JSON.stringify([i.value, ...r].slice(0, 6))); onPick(i.value); });
+  try { i.showPicker(); } catch { i.click(); }
+}
+export const recentColors = () => { try { return JSON.parse(localStorage.getItem('note-colors') || '[]').filter(c => /^#[0-9a-f]{6}$/i.test(c)); } catch { return []; } };
 
 // ---------- pictures: one cache for the editor, the outline and the viewer ----------
 const pics = new Map();
@@ -473,13 +485,10 @@ export function mountEditor(root, md0, o = {}) {
     }
     if (a === 'draw') {
       const rec = await getImg(id); if (!rec) return toast('Picture not found', { err: true });
-      let strokes = rec.strokes || [];
-      const out = await draw(rec.orig || rec.data, { strokes, onStrokes: s => (strokes = s) });
-      if (!out) return;
-      const orig = rec.orig || rec.data, d = strokes.length ? out : orig;
-      await (strokes.length ? putImg(id, out, { orig, strokes }) : putImg(id, orig));
+      if (!await redraw(rec)) return;
+      const { id: _, data: d, ...rest } = rec; await putImg(id, d, rest);
       pics.set(id, d); $$('.nb[data-t="img"]', root).filter(x => x.dataset.img === id).forEach(x => ($('img', x).src = d));
-      o.onChange?.(); return toast(strokes.length ? 'Drawing saved. Click Draw again any time to change it.' : 'Picture back to the original');
+      o.onChange?.(); return toast(rec.orig ? 'Saved. Click Draw again any time to change it.' : 'Picture back to the original');
     }
     if (a === 'more') return popMenu([
       { k: 'draw', label: 'Draw on picture', glyph: icon('pen', 15) }, { k: 'view', label: 'View full size', glyph: icon('expand', 15) },
@@ -577,15 +586,17 @@ export function mountEditor(root, md0, o = {}) {
     record();
     if (['bold', 'italic', 'underline', 'strikeThrough'].includes(k)) document.execCommand(k);
     else if (k === 'code') wrapSel('code');
-    else if (k === 'hl') wrapSel('mark', c ? { 'data-c': c } : {}, 'mark', !c);
-    else if (k === 'tc') wrapSel('span', c ? { 'data-tc': c } : {}, 'span[data-tc]', !c);
+    else if (k === 'hl') wrapSel('mark', c ? { 'data-c': c, style: '--mk:' + ncol(c) } : {}, 'mark', !c);
+    else if (k === 'tc') wrapSel('span', c ? { 'data-tc': c, style: 'color:' + ncol(c) } : {}, 'span[data-tc]', !c);
     tidy(x); changed(true); tbSync();
   }
   function colorMenu(at) {
-    const N = { gray: 'Gray', red: 'Red', yellow: 'Yellow', green: 'Green', blue: 'Blue', purple: 'Purple' };
-    popMenu([{ sec: 'Text colour' }, { grid: [{ k: 'tc', c: '', html: '<span class="nm-a">A</span>', title: 'Default' }, ...COLORS.map(c => ({ k: 'tc', c, html: `<span class="nm-a" data-tc="${c}">A</span>`, title: N[c] }))], cols: 7 },
-      { sec: 'Highlight' }, { grid: [{ k: 'hl', c: '', html: '<span class="nm-a nm-none">A</span>', title: 'No highlight' }, ...COLORS.map(c => ({ k: 'hl', c, html: `<mark class="nm-a" data-c="${c}">A</mark>`, title: N[c] }))], cols: 7 }],
-    at, { onPick: it => fmt(it.k, it.c) });
+    const s = sel(), saved = s.rangeCount ? s.getRangeAt(0).cloneRange() : null, all = [...Object.keys(NCOL), ...recentColors()];
+    const grid = (k, none, title, a) => ({ grid: [{ k, c: '', html: `<span class="nm-a ${none}">A</span>`, title }, ...all.map(c => ({ k, c, html: a(ncol(c)), title: NCOL[c] ? c[0].toUpperCase() + c.slice(1) : c })),
+      { k, c: '+', html: '<span class="nm-a nm-any"></span>', title: 'Any colour' }], cols: 7 });
+    popMenu([{ sec: 'Text colour' }, grid('tc', '', 'Default', v => `<span class="nm-a" style="color:${v}">A</span>`),
+      { sec: 'Highlight' }, grid('hl', 'nm-none', 'No highlight', v => `<mark class="nm-a" style="--mk:${v}">A</mark>`)],
+    at, { onPick: it => (it.c !== '+' ? fmt(it.k, it.c) : pickColor(it.k === 'tc' ? '#ff9f43' : '#fbbf24', c => { if (saved) { s.removeAllRanges(); s.addRange(saved); } fmt(it.k, c); })) });
   }
   function linkPrompt() {
     const s = sel(); if (!s.rangeCount) return;

@@ -60,8 +60,9 @@ const tx = (stores, mode, fn) => open().then(d => new Promise((res, rej) => {
   t.onerror = t.onabort = () => rej(t.error || new Error('Storage error'));
 }));
 const all = s => tx(s, 'readonly', o => o.getAll());
+const DATA_URL = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 export const getImg = id => tx('imgs', 'readonly', o => o.get(id));
-export const putImg = (id, data, extra = {}) => tx('imgs', 'readwrite', o => o.put({ id, data, tf: '', ...extra })); // extra: { orig, strokes } keeps a drawing editable
+export const putImg = (id, data, extra = {}) => tx('imgs', 'readwrite', o => o.put({ id, data, tf: '', ...extra })); // extra: { orig, strokes, crop } keeps a drawing editable
 export const delImg = id => tx('imgs', 'readwrite', o => o.delete(id));
 
 // ---------- state ----------
@@ -84,7 +85,7 @@ export async function load() {
 export async function saveTrade(t, imgs = [], removed = []) {
   t.updated = Date.now(); t.created ??= t.updated;
   await tx(['trades', 'imgs'], 'readwrite', (ts, is) => {
-    for (const im of imgs) if (im.dirty || im.tfDirty) is.put({ id: im.id, data: im.data, tf: im.tf || '' });
+    for (const im of imgs) if (im.dirty || im.tfDirty) is.put({ id: im.id, data: im.data, tf: im.tf || '', ...(im.orig && { orig: im.orig, strokes: im.strokes, ...(im.crop && { crop: im.crop }) }) });
     for (const k of removed) is.delete(k);
     ts.put(t);
   });
@@ -191,10 +192,12 @@ export async function importJSON(text) {
     id: x.id.slice(0, 40), kind: x.kind === 'week' ? 'week' : 'note', title: str(x.title, 200), body: str(x.body, 100000), cat: str(x.cat, 40),
     tags: arr(x.tags), date: isDate(x.date) ? x.date : '', week: isDate(x.week) ? x.week : '', pinned: x.pinned === true,
     best: str(x.best), worst: str(x.worst), patterns: str(x.patterns), focus: str(x.focus), rating: n(x.rating),
-    created: n(x.created), updated: n(x.updated),
+    icon: str(x.icon, 16), cover: str(x.cover, 80), coverY: n(x.coverY), wide: x.wide === true, font: ['serif', 'mono'].includes(x.font) ? x.font : '', locked: x.locked === true,
+    bg: /^(#[0-9a-f]{6}|[a-z]{2,12})$/i.test(x.bg) ? x.bg : '', created: n(x.created), updated: n(x.updated),
   }));
-  const imgs = (d.imgs || []).filter(x => typeof x?.id === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(x.data))
-    .map(x => ({ id: x.id.slice(0, 40), data: x.data, tf: str(x.tf, 20) }));
+  const imgs = (d.imgs || []).filter(x => typeof x?.id === 'string' && DATA_URL.test(x.data))
+    .map(x => ({ id: x.id.slice(0, 40), data: x.data, tf: str(x.tf, 20), // a drawing comes back editable; the editor checks each shape before drawing it
+      ...(DATA_URL.test(x.orig) && Array.isArray(x.strokes) && { orig: x.orig, strokes: x.strokes.slice(0, 5000), ...(x.crop && typeof x.crop === 'object' && { crop: { x: n(x.crop.x), y: n(x.crop.y), w: n(x.crop.w), h: n(x.crop.h) } }) }) }));
   await tx(['trades', 'days', 'notes', 'imgs'], 'readwrite', (a, b, c, e) => {
     trades.forEach(x => a.put(x)); days.forEach(x => b.put(x)); notes.forEach(x => c.put(x)); imgs.forEach(x => e.put(x));
   });

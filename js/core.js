@@ -136,7 +136,11 @@ export function sessionAt(date, time) {
 // Pictures sit in a note's text as ![image](img:ID); the image itself lives in the imgs store.
 export const IMG_TOKEN = /!\[[^\]\n]*\]\(img:([\w-]{1,60})\)/g;
 export const noteImgs = s => [...String(s || '').matchAll(IMG_TOKEN)].map(m => m[1]);
-const TC = 'gray|red|yellow|green|blue|purple';
+// Note text and highlight colours: one of these names, or any #rrggbb from the colour picker.
+export const NCOL = { gray: '#9b9aa6', brown: '#c4925f', orange: '#ff9f43', yellow: '#fbbf24', lime: '#a3e635', green: '#2fe6a0', teal: '#2dd4bf',
+  cyan: '#22d3ee', blue: '#6aa5ff', indigo: '#8b93ff', purple: '#c08bff', pink: '#f472b6', red: '#ff5468' };
+export const ncol = c => NCOL[c] || c;
+const TC = Object.keys(NCOL).join('|') + '|#[0-9a-fA-F]{6}';
 export const notePlain = s => String(s || '').replace(/^[ \t]*```.*$/gm, '').replace(IMG_TOKEN, '')
   .replace(/^[ \t]*\|[\s:|-]*-[\s:|-]*\|?[ \t]*$/gm, '')
   .replace(/^[ \t]*(?:#{1,3}[ \t]+|[-*•][ \t]+(?:\[[ xX]\][ \t]?)?|\d{1,3}[.)][ \t]+|\+[ \t]+|!>[ \t]*\S+[ \t]?|>[ \t]?|\\|(?:-{3,}|_{3,}|\*{3,})[ \t]*$)/gm, '')
@@ -212,8 +216,8 @@ export function inlineHtml(md) {
     .replace(/\[\[([^\]\n]{1,80})\]\]/g, '<a class="nl" data-note="$1" contenteditable="false">$1</a>')
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a class="xl" href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*(?!\s)([^*\n]+?)\*(?!\*)/g, '$1<i>$2</i>').replace(/~~(.+?)~~/g, '<s>$1</s>')
-    .replace(new RegExp(`==(?:\\{(${TC})\\})?(.+?)==`, 'g'), (m, c, x) => `<mark data-c="${c || 'yellow'}">${x}</mark>`)
-    .replace(new RegExp(`\\{(${TC})\\}(.+?)\\{\\/\\}`, 'g'), '<span data-tc="$1">$2</span>');
+    .replace(new RegExp(`==(?:\\{(${TC})\\})?(.+?)==`, 'g'), (m, c = 'yellow', x) => `<mark data-c="${c}" style="--mk:${ncol(c)}">${x}</mark>`)
+    .replace(new RegExp(`\\{(${TC})\\}(.+?)\\{\\/\\}`, 'g'), (m, c, x) => `<span data-tc="${c}" style="color:${ncol(c)}">${x}</span>`);
   return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${code[i]}</code>`);
 }
 export const linksIn = text => [...String(text || '').matchAll(/\[\[([^\]\n]{1,80})\]\]/g)].map(m => m[1].trim().toLowerCase());
