@@ -466,7 +466,7 @@ export function mountEditor(root, md0, o = {}) {
     refresh(); last.scrollIntoView({ block: 'nearest' });
     for (const [i, f] of files.entries()) {
       const b = made[i], im = $('img', b);
-      try { const data = await compress(f, 2400, 0.9), id = 'nimg-' + uid(); await putImg(id, data); pics.set(id, data); URL.revokeObjectURL(im.src); im.src = data; b.dataset.img = id; b.classList.remove('nb-up'); }
+      try { const data = await compress(f), id = 'nimg-' + uid(); await putImg(id, data); pics.set(id, data); URL.revokeObjectURL(im.src); im.src = data; b.dataset.img = id; b.classList.remove('nb-up'); }
       catch (e) { b.remove(); toast(e.message, { err: true }); }
     }
     changed(true);
@@ -498,7 +498,7 @@ export function mountEditor(root, md0, o = {}) {
     if (a.startsWith('w')) return setW(b, +a.slice(1));
     if (a === 'replace') return pickFiles(b, async ([f]) => {
       if (!f) return;
-      try { const data = await compress(f, 2400, 0.9), nid = 'nimg-' + uid(); await putImg(nid, data); pics.set(nid, data); record(); b.dataset.img = nid; $('img', b).src = data; b.classList.remove('nb-miss'); changed(true); }
+      try { const data = await compress(f), nid = 'nimg-' + uid(); await putImg(nid, data); pics.set(nid, data); record(); b.dataset.img = nid; $('img', b).src = data; b.classList.remove('nb-miss'); changed(true); }
       catch (e) { toast(e.message, { err: true }); }
     });
     if (a === 'down') { const d = pics.get(id); if (d) Object.assign(document.createElement('a'), { href: d, download: `picture-${id.slice(5)}.jpg` }).click(); }

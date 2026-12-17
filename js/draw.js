@@ -504,7 +504,7 @@ export function draw(src, { strokes: init = [], crop: crop0 = null, onSave } = {
     function finish() {
       endEdit(); if (tool === 'crop') leaveCrop(true);
       sel = []; hover = null; paint(false);
-      result = strokes.length || crop || init.length || crop0 ? cv.toDataURL('image/jpeg', 0.92) : null;
+      result = strokes.length || crop || init.length || crop0 ? cv.toDataURL(src.startsWith('data:image/png') ? 'image/png' : 'image/jpeg', 0.95) : null;
       onSave?.({ strokes: strokes.map(({ id, ...s }) => s), crop });
       L.guard = null; closeLayer();
     }

@@ -407,7 +407,7 @@ function coverMenu(r) {
     const i = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' });
     i.onchange = async () => {
       const f = i.files[0]; if (!f || !W) return;
-      try { const d = await compress(f, 2400, 0.88), id = 'ncov-' + uid(); await putImg(id, d); setPic(id, d); if (W) meta({ cover: 'img:' + id, coverY: 50 }); }
+      try { const d = await compress(f), id = 'ncov-' + uid(); await putImg(id, d); setPic(id, d); if (W) meta({ cover: 'img:' + id, coverY: 50 }); }
       catch (e) { toast(e.message, { err: true }); }
     };
     i.click();

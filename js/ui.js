@@ -272,13 +272,20 @@ export function mountCurve(el, pts, { c = '#22d3ee', fmt = v => fR(v) } = {}) {
 }
 
 // ---------- images ----------
-export const compress = (file, max = 1800, q = 0.86) => new Promise((res, rej) => {
+// A picture that already fits is kept byte for byte. A bigger one is scaled down once, smoothly: PNG stays PNG
+// (screenshots and charts keep sharp text and lines), anything else becomes a high-quality JPEG.
+export const compress = (file, max = 3840, q = 0.92) => new Promise((res, rej) => {
   const u = URL.createObjectURL(file), im = new Image();
   im.onload = () => {
-    const s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+    const s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+    if (s === 1 && /^image\/(png|jpeg|webp)$/.test(file.type)) {
+      URL.revokeObjectURL(u);
+      const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); return r.readAsDataURL(file);
+    }
+    const c = document.createElement('canvas'), g = c.getContext('2d');
     c.width = Math.round(im.naturalWidth * s); c.height = Math.round(im.naturalHeight * s);
-    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-    URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', q));
+    g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(u); res(file.type === 'image/png' ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', q));
   };
   im.onerror = () => { URL.revokeObjectURL(u); rej(new Error(`${file.name || 'File'} is not an image`)); };
   im.src = u;
