@@ -56,7 +56,7 @@ const QUOTES = [
 const IDEAS = ['My A+ setup', 'Rules I never break', 'Mistakes I keep repeating', 'What a good day looks like'];
 
 // ---------- module state: the timer and the sound outlive the page ----------
-const C = 2 * Math.PI * 46, TITLE = /^⏱ [\d:]+ · /, KINDS = ['rain', 'brown', 'white'], LEN = { white: 5, brown: 11, drops: 9 };
+const R = 52, C = 2 * Math.PI * R, TITLE = /^⏱ [\d:]+ · /, KINDS = ['rain', 'brown', 'white'], LEN = { white: 5, brown: 11, drops: 9 };
 const T = { dur: 25 * 6e4, left: 25 * 6e4, end: 0, run: false };
 const bufs = {};
 let tick = null, ac = null, out = null, cur = null, playing = '', qOff = 0, root = null, nq = '', cat = '';
@@ -65,18 +65,23 @@ let tick = null, ac = null, out = null, cur = null, playing = '', qOff = 0, root
 const left = () => (T.run ? Math.max(0, T.end - Date.now()) : T.left);
 const mmss = ms => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const off = () => (C * (1 - left() / T.dur)).toFixed(2);
-const state = () => (T.run ? 'focusing' : left() < T.dur ? 'paused' : `${Math.round(T.dur / 6e4)} min`);
+const deg = () => ((360 * left()) / T.dur).toFixed(2); // where the glowing tip of the arc sits
+const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const state = () => (T.run ? `ends ${clock(T.end)}` : left() < T.dur ? 'paused' : `${Math.round(T.dur / 6e4)} min`);
 const hm = m => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
-const ring = () => `<div class="timer" data-timer><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="3"/>
-  <circle data-ring cx="50" cy="50" r="46" fill="none" stroke-width="3" stroke-linecap="round" stroke-dasharray="${C.toFixed(2)}"
-    style="stroke:var(--ac);stroke-dashoffset:${off()};filter:drop-shadow(0 0 6px var(--ac));transition:stroke-dashoffset 1s linear"/></svg>
-  <b role="timer">${mmss(left())}</b><small>${state()}</small></div>`;
-const ctl = () => `<button class="btn ac" style="min-width:128px" data-t="go">${T.run ? `${icon('pause', 14)} Pause` : `${icon('play', 14)} ${left() < T.dur ? 'Resume' : 'Start'}`}</button>
-  <button class="btn icon" data-t="reset" aria-label="Reset timer" data-tip="Reset">${icon('refresh', 15)}</button>`;
+// The glow is a round halo behind the dial (it breathes while running), never a filter clipped to the SVG's square.
+const ring = () => `<div class="timer${T.run ? ' run' : ''}" data-timer><i class="timer-halo" aria-hidden="true"></i><svg viewBox="0 0 120 120" aria-hidden="true">
+  <circle class="timer-ticks" cx="60" cy="60" r="57.5" pathLength="60"/><circle class="timer-ticks big" cx="60" cy="60" r="57.5" pathLength="12"/>
+  <circle class="timer-track" cx="60" cy="60" r="${R}"/>
+  <circle class="timer-arc" data-ring cx="60" cy="60" r="${R}" stroke-dasharray="${C.toFixed(2)}" style="stroke-dashoffset:${off()}"/>
+  <g class="timer-tip" data-tip-dot style="transform:rotate(${deg()}deg)"><circle cx="${60 + R}" cy="60" r="2.4"/></g></svg>
+  <div class="timer-t"><b role="timer">${mmss(left())}</b><small>${state()}</small></div></div>`;
+const ctl = () => `<button class="btn icon round" data-t="reset" aria-label="Reset timer" data-tip="Reset">${icon('refresh', 15)}</button>
+  <button class="btn ac tgo" data-t="go">${T.run ? `${icon('pause', 14)} Pause` : `${icon('play', 14)} ${left() < T.dur ? 'Resume' : 'Start'}`}</button>`;
 function timerCard() {
   const m = Math.round(T.dur / 6e4), lock = s => (T.run ? s.replace(/<button /g, '<button disabled ') : s);
   return `<div class="card-h"><h3><span class="dotc" style="--c:var(--ac)"></span>Focus timer</h3></div>${ring()}
-    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><div style="flex:1">${lock(seg('tmin', [[25, '25 min'], [50, '50 min'], [90, '90 min']], m, 'sm'))}</div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><div style="flex:1">${lock(seg('tmin', [[25, '25 min'], [50, '50 min'], [90, '90 min']], m, 'sm acs'))}</div>
       <input class="inp num" type="number" min="1" max="240" inputmode="numeric" data-tcustom value="${[25, 50, 90].includes(m) ? '' : m}" placeholder="min"
         aria-label="Custom minutes" style="width:70px;height:36px;flex:none" ${T.run ? 'disabled' : ''}></div>
     <div data-tctl style="display:flex;gap:8px;justify-content:center">${ctl()}</div>
@@ -85,7 +90,10 @@ function timerCard() {
 // Every second: the rings on screen and the tab title. Nothing else re-renders.
 function paint() {
   const l = left();
-  for (const el of $$('[data-timer]')) { $('b', el).textContent = mmss(l); $('small', el).textContent = state(); $('[data-ring]', el).style.strokeDashoffset = off(); }
+  for (const el of $$('[data-timer]')) {
+    $('b', el).textContent = mmss(l); $('small', el).textContent = state(); el.classList.toggle('run', T.run);
+    $('[data-ring]', el).style.strokeDashoffset = off(); $('[data-tip-dot]', el).style.transform = `rotate(${deg()}deg)`;
+  }
   const base = document.title.replace(TITLE, '');
   document.title = T.run ? `⏱ ${mmss(l)} · ${base}` : base;
 }
@@ -93,6 +101,7 @@ function sync() {
   paint();
   $$('[data-tcard]').forEach(el => (el.innerHTML = timerCard()));
   $$('.focus [data-tctl]').forEach(el => (el.innerHTML = ctl()));
+  if (!T.run) $$('.focus.calm').forEach(f => f.classList.remove('calm')); // a finished or paused session shows its controls again
 }
 const halt = () => { clearInterval(tick); tick = null; };
 // The end chime waits on the audio clock: a hidden window's timers can fire a minute late, the audio clock can't.
@@ -138,15 +147,30 @@ function timerAct(k) {
 function door() {
   start();
   if (!playing && KINDS.includes(cfg.sound)) setSound(cfg.sound);
-  const L = pushLayer(`<div class="focus" role="dialog" aria-modal="true" aria-label="Focus mode">${ring()}
-      <p class="quote" data-q data-quote style="cursor:pointer">${quoteHtml()}</p>
-      <div data-tctl style="display:flex;gap:8px;justify-content:center">${ctl()}</div>
-      <div data-sound style="width:min(340px,100%)">${soundSeg('xs')}</div>
-      <button class="btn ghost sm" data-close>${icon('door', 14)} Open the door · Esc</button></div>
+  const lv = studyLevel(cfg.study.min);
+  const L = pushLayer(`<div class="focus" role="dialog" aria-modal="true" aria-label="Focus mode">
+      <div class="fx-sky" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="fx-top fx-ui"><span class="lbl">${icon('door', 12)} Door closed</span><span class="lbl">Level ${lv.n} · ${esc(lv.name)}</span></div>
+      ${ring()}
+      <p class="quote fx-ui" data-q data-quote>${quoteHtml()}</p>
+      <div class="fx-ctl fx-ui" data-tctl>${ctl()}</div>
+      <div class="fx-ui" data-sound>${soundSeg('xs')}</div>
+      <button class="fx-out fx-ui" data-close>Open the door <kbd>Esc</kbd></button></div>
     <div class="door" aria-hidden="true"><i></i><i></i></div>`, { cls: 'focus-l' });
   setTimeout(() => $('.door', L.el)?.classList.add('open'), 1150);
   L.el.addEventListener('click', e => { const b = e.target.closest('[data-t],[data-q]'); if (b?.dataset.t) timerAct(b.dataset.t); else if (b) nextQuote(); });
   L.el.addEventListener('input', e => { const b = e.target.closest('[data-seg="snd"] button'); if (b) setSound(b.dataset.v); });
+  // While a session runs, everything but the dial fades away once the mouse rests; any movement brings it back.
+  const f = $('.focus', L.el);
+  let idle = 0;
+  const calm = () => {
+    if (!T.run || !f.isConnected) return;
+    const r = $('.timer', f).getBoundingClientRect(), fr = f.getBoundingClientRect(); // the dial glides to the exact middle once the rest is gone
+    f.style.setProperty('--dy', `${fr.top + fr.height / 2 - (r.top + r.height / 2)}px`); f.classList.add('calm');
+  };
+  const wake = () => { f.classList.remove('calm'); clearTimeout(idle); idle = setTimeout(calm, 3500); };
+  for (const t of ['pointermove', 'pointerdown', 'keydown']) L.el.addEventListener(t, wake);
+  wake();
   $('[data-t="go"]', L.el)?.focus();
 }
 
@@ -211,19 +235,25 @@ function chime(delay = 0) {
   });
   return bus;
 }
-const soundSeg = cls => seg('snd', [['off', 'Off'], ['rain', 'Rain'], ['brown', 'Brown'], ['white', 'White']], playing || 'off', cls);
+const SND = [['off', 'Off', 'mute'], ['rain', 'Rain', 'rain'], ['brown', 'Brown', 'wave'], ['white', 'White', 'noise']];
+const soundSeg = cls => seg('snd', SND.map(([v, l]) => [v, l]), playing || 'off', cls);
+// The study page's version: a tile per sound; the one playing shows a little equalizer.
+const soundTiles = () => `<div class="snd" data-seg="snd" role="radiogroup" aria-label="Ambience">${SND.map(([v, l, i]) => {
+  const on = (playing || 'off') === v;
+  return `<button type="button" role="radio" aria-checked="${on}" class="${on ? 'on' : ''}" data-v="${v}">${on && v !== 'off' ? '<span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : icon(i, 18)}<span>${l}</span></button>`;
+}).join('')}</div>`;
 function setSound(kind) {
   if (kind !== 'off' && !ensureAudio()) return toast('Sound isn’t available in this browser', { err: true });
   play(kind);
   cfg.sound = kind; saveCfg();
-  $$('[data-sound]').forEach(el => (el.innerHTML = soundSeg(el.closest('.focus') ? 'xs' : 'sm')));
+  $$('[data-sound]').forEach(el => (el.innerHTML = el.closest('.focus') ? soundSeg('xs') : soundTiles()));
 }
 function setVol(v) {
   cfg.study.vol = v; saveCfg();
   if (out) out.gain.setTargetAtTime(v, ac.currentTime, 0.05);
 }
 const soundCard = () => `<div class="card-h"><h3><span class="dotc" style="--c:var(--cyan)"></span>Ambience</h3><span class="lbl">made in your browser</span></div>
-  <div data-sound>${soundSeg('sm')}</div>
+  <div data-sound>${soundTiles()}</div>
   <label style="display:flex;align-items:center;gap:10px;margin-top:12px;color:var(--t3)">${icon('music', 15)}
     <input type="range" min="0" max="100" value="${Math.round(vol() * 100)}" data-vol aria-label="Ambience volume" style="flex:1;accent-color:var(--ac)"></label>`;
 
@@ -248,10 +278,10 @@ function ytCard() {
 // ---------- study level ----------
 function levelHtml() {
   const m = Math.round(cfg.study.min || 0), lv = studyLevel(m);
-  return `<div class="lvl"><b class="acc">${lv.n}</b><div style="flex:1;min-width:0">
+  return `<div class="lvl"><b class="lvl-n" style="--p:${(lv.pct * 100).toFixed(1)}" aria-label="Level ${lv.n}, ${Math.round(lv.pct * 100)}% to the next">${lv.n}</b><div style="flex:1;min-width:0">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-weight:560">${lv.name}</span><span class="lbl">Study level</span></div>
-    <div class="pbar"><i style="width:${(lv.pct * 100).toFixed(1)}%"></i></div>
-    <div class="t3" style="font-size:11.5px;margin-top:7px">${hm(m)} studied · ${cfg.study.sessions || 0} sessions · ${hm(lv.toNext)} to level ${lv.n + 1}</div></div></div>`;
+    <div class="t3" style="font-size:11.5px;margin-top:5px">${hm(m)} studied · ${cfg.study.sessions || 0} sessions</div>
+    <div class="t3" style="font-size:11.5px;margin-top:2px">${hm(lv.toNext)} to level ${lv.n + 1}${LEVELS[lv.n] ? ` · ${LEVELS[lv.n]}` : ''}</div></div></div>`;
 }
 
 // ---------- notes library: folders (cfg.categories) with their notes; drag a card onto a folder to move it ----------
@@ -259,11 +289,12 @@ const UNF = ' unfiled'; // folder names are trimmed, so this can't clash with on
 const words = s => (notePlain(s).match(/\S+/g) || []).length;
 const inFolder = (n, f) => (f === UNF ? !cfg.categories.includes(n.cat) : n.cat === f);
 const allNotes = () => S.notes.filter(n => n.kind !== 'week').sort((a, b) => (b.updated || 0) - (a.updated || 0));
-const card = n => { const pic = n.cover?.startsWith('img:') ? n.cover.slice(4) : noteImgs(n.body)[0]; return `<button class="nc" data-act="note" data-id="${esc(n.id)}" draggable="true">${n.pinned ? `<span class="pin">${icon('pin', 13)}<span class="sr">Pinned</span></span>` : ''}
+const card = n => { const pic = n.cover?.startsWith('img:') ? n.cover.slice(4) : noteImgs(n.body)[0], c = cfg.categories.includes(n.cat) ? catColor(n.cat, cfg.categories) : 'var(--t3)';
+  return `<button class="nc" data-act="note" data-id="${esc(n.id)}" draggable="true" style="--c:${c}">${n.pinned ? `<span class="pin">${icon('pin', 13)}<span class="sr">Pinned</span></span>` : ''}
   ${pic ? `<span class="nc-img" data-nimg="${esc(pic)}"></span>` : ''}
-  <div class="nc-m"><span style="display:flex;align-items:center;gap:7px"><span class="dotc" style="--c:${cfg.categories.includes(n.cat) ? catColor(n.cat, cfg.categories) : 'var(--t3)'}"></span>${esc(cfg.categories.includes(n.cat) ? n.cat : 'Unfiled')}</span></div>
+  <div class="nc-m"><span style="display:flex;align-items:center;gap:7px"><span class="dotc"></span>${esc(cfg.categories.includes(n.cat) ? n.cat : 'Unfiled')}</span></div>
   <h4>${n.icon ? `<span aria-hidden="true">${esc(n.icon)}</span> ` : ''}${esc(n.title || 'Untitled')}</h4><p>${esc(notePlain(n.body).slice(0, 400)) || '<span class="t3">Empty note</span>'}</p>
-  <div class="nc-m" style="margin-top:10px"><span>${words(n.body)} words${n.tags?.length ? ' · ' + n.tags.slice(0, 3).map(t => '#' + esc(t)).join(' ') : ''}</span>
+  <div class="nc-m nc-foot"><span>${words(n.body)} words${n.tags?.length ? ' · ' + n.tags.slice(0, 3).map(t => '#' + esc(t)).join(' ') : ''}</span>
     <span>${n.updated ? esc(relDay(ymd(new Date(n.updated)))) : ''}</span></div></button>`; };
 const SHOW = 6; // per folder on the overview; the rest are one click away
 const sec = (h, ns, { c = '', f = null } = {}) => (ns.length ? `<div class="sec"><div class="sec-h"><span class="lbl" style="display:flex;align-items:center;gap:7px">${c ? `<span class="dotc" style="--c:${c}"></span>` : ''}${esc(h)}</span>
