@@ -11,6 +11,7 @@ import session from './session.js';
 import journal, { openWeek } from './journal.js';
 import trades, { importCSV } from './trades.js';
 import analytics from './stats.js';
+import backtest, { current } from './backtest.js';
 import prop, { openCalc } from './prop.js';
 import study from './study.js';
 import map from './map.js';
@@ -20,10 +21,11 @@ import { openProfile, backup } from './profile.js';
 import { openPalette } from './palette.js';
 import { shareWeek } from './share.js';
 
-const PAGES = { home, session, journal, trades, stats: analytics, markets, prop, study, map };
+const PAGES = { home, session, journal, trades, stats: analytics, markets, prop, study, map, backtest };
 export const NAV = [['home', 'Dashboard', 'home'], ['session', 'Start session', 'play'], ['journal', 'Journal', 'journal'], ['trades', 'My trades', 'trades'],
-  ['stats', 'Analytics', 'stats'], ['markets', 'Markets', 'globe'], ['prop', 'Prop desk', 'building'], ['study', 'Study room', 'book'], ['map', 'Notes map', 'map']];
+  ['stats', 'Analytics', 'stats'], ['markets', 'Markets', 'globe'], ['prop', 'Prop desk', 'building'], ['study', 'Study room', 'book'], ['map', 'Notes map', 'map'], ['backtest', 'Backtest', 'flask']];
 let cur = null;
+const demoId = () => (cur?.name === 'backtest' ? current().id : ''); // on the Backtest page every "Log trade" logs to the account on show
 
 // ---------- router: #/page/sub?a=b ; every render gets a fresh container so page handlers never leak ----------
 function route(quiet = false) {
@@ -71,7 +73,7 @@ function setPriv(on) {
 // ---------- actions: anything with data-act, plus the palette ----------
 function act(k, d = {}) {
   switch (k) {
-    case 'new-trade': return tradeForm(null, { date: d.date });
+    case 'new-trade': return tradeForm(null, { date: d.date, demo: demoId() });
     case 'new-note': return openNote(null, d.cat ? { cat: d.cat } : {});
     case 'trade': return openTrade(d.id);
     case 'note': return openNote(d.id);
@@ -91,7 +93,7 @@ function act(k, d = {}) {
     case 'drawer-l': return todayDrawer();
     case 'drawer-r': return marketDrawer();
     case 'calc': return openCalc();
-    case 'import': return importCSV();
+    case 'import': return importCSV(demoId());
     case 'customize': return nav('home').then(customize);
     case 'share-week': return shareWeek(d.week || mondayOf(today()));
   }
@@ -111,13 +113,13 @@ document.addEventListener('keydown', e => {
   else if (k === 'n' || k === 'N') { e.preventDefault(); act('new-trade'); }
   else if (k === 'u' || k === 'U') setUnit({ R: '$', $: '%', '%': 'R' }[cfg.unit] || 'R', true);
   else if (k === 'p' || k === 'P') setPriv(!cfg.priv);
-  else if (k >= '1' && k <= '9') nav(NAV[k - 1][0]);
+  else if (k >= '0' && k <= '9') nav(NAV[(+k + 9) % 10][0]); // 0 is the tenth page
 });
 
 // ---------- shell ----------
 function buildShell() {
   $('#top').innerHTML = `<a class="logo" href="#/home" aria-label="Terminal dashboard"><span class="acc">${icon('logo', 24, 1.7)}</span>Terminal</a>
-    <nav class="top-nav" aria-label="Pages">${NAV.map(([p, l, ic], i) => `<a href="#/${p}" data-p="${p}" data-tip="${l} · ${i + 1}" aria-label="${l}">${icon(ic, 18)}</a>`).join('')}</nav>
+    <nav class="top-nav" aria-label="Pages">${NAV.map(([p, l, ic], i) => `<a href="#/${p}" data-p="${p}" data-tip="${l} · ${(i + 1) % 10}" aria-label="${l}">${icon(ic, 18)}</a>`).join('')}</nav>
     <div class="top-r"><button class="ib" data-act="palette" data-tip="Search · Ctrl K" aria-label="Search">${icon('search', 18)}</button>
       <button class="ib" id="tpv" data-act="priv" aria-label="Hide or show dollar amounts"></button>
       <button class="ib" data-act="looks" data-tip="Looks" aria-label="Looks">${icon('palette', 18)}</button>

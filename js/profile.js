@@ -42,12 +42,12 @@ export function openProfile() {
   const { L, body } = sheet('');
   let timer;
   const draw = () => {
-    const first = S.trades.at(-1)?.date, p = progress({ trades: S.trades, days: S.days, notes: S.notes, study: cfg.study.min });
+    const live = S.trades.filter(t => t.test !== 'back'), first = live.at(-1)?.date, p = progress({ trades: S.trades, days: S.days, notes: S.notes, study: cfg.study.min });
     body.innerHTML = `<div class="sheet-h"><button class="btn sm" data-close>${icon('left', 14)} Done</button><b>Profile</b><span class="saved" id="psv">Changes save automatically</span></div>
     <div class="sheet-b">
       <div class="pf-top"><span class="av lg" id="pav">${esc(initials(cfg.name))}</span><div style="flex:1;min-width:0">
         <input class="inp pf-name" id="pn" value="${esc(cfg.name)}" placeholder="Your name" maxlength="60" aria-label="Your name" autocomplete="given-name">
-        <small class="t3">${S.trades.length} trades · ${Object.keys(S.days).length} journal days · ${S.notes.length} notes${first ? ' · since ' + dateLabel(first, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</small></div></div>
+        <small class="t3">${live.length} trades · ${Object.keys(S.days).length} journal days · ${S.notes.length} notes${first ? ' · since ' + dateLabel(first, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</small></div></div>
 
       <div class="f-sec"><div class="rank"><span class="rank-ic">${icon('trophy', 24)}</span><div style="flex:1;min-width:0">
           <div class="lbl">Rank ${p.ri + 1} of ${RANKS.length}</div><b style="display:block;font-size:21px;letter-spacing:-.02em;margin-top:2px">${p.rank}</b>

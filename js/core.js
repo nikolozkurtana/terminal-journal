@@ -291,6 +291,8 @@ const ACH = [
 ];
 const chronoAll = ts => ts.slice().sort(chrono);
 export function progress({ trades, days, notes, study = 0 }) {
+  const back = trades.filter(t => t.test === 'back').length;
+  trades = trades.filter(t => t.test !== 'back'); // backtests earn their own badge, nothing else
   const ds = Object.values(days), wk = notes.filter(n => n.kind === 'week'), ns = notes.filter(n => n.kind !== 'week');
   const plans = ds.filter(hasPlan).length, reviews = ds.filter(hasReview).length, rated = ds.filter(d => d.ready && Object.keys(d.ready).length).length;
   const links = ns.reduce((s, n) => s + linksIn(n.body).length, 0);
@@ -314,7 +316,7 @@ export function progress({ trades, days, notes, study = 0 }) {
     n: trades.length, plans, reviews, rated, weeks: wk.length, notes: ns.length, links, clean, streak, study,
     comeback: dv.some(([, v], i) => i && v > 0.05 && dv[i - 1][1] < -0.05),
     greenWeek: [...weeks.values()].some(w => w.n >= 3 && w.r > 0), best: Math.max(0, ...c.map(t => rOf(t) ?? 0)),
-    stops: trades.filter(t => t.exec?.stop === true).length, aplus: trades.filter(t => t.grade === 'A+').length, back: trades.filter(t => t.test === 'back').length,
+    stops: trades.filter(t => t.exec?.stop === true).length, aplus: trades.filter(t => t.grade === 'A+').length, back,
   };
   return { xp, rank: name, ri, next: next?.[0] || null, pct: next ? (xp - from) / (next[1] - from) : 1, toNext: next ? next[1] - xp : 0,
     ach: ACH.map(([id, nm, desc, test]) => ({ id, name: nm, desc, on: !!test(f) })) };

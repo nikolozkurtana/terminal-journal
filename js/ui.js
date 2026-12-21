@@ -1,6 +1,6 @@
 // Shared UI: formatting (R / $ / %), icons, layers (sheets with back-button support), toasts, tooltips, charts.
 import { ymd, parseYmd, daysBetween, rOf, usdOf } from './core.js';
-import { cfg } from './db.js';
+import { cfg, sizeOf } from './db.js';
 
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -13,8 +13,8 @@ export const f$ = (v, signed = true) => (!ok(v) ? '—' : cfg.priv ? '$•••
 export const fN = (v, d = 2) => (!ok(v) ? '—' : (+v.toFixed(d)).toLocaleString('en-US', { maximumFractionDigits: d }));
 export const pct = (v, d = 0) => (!ok(v) ? '—' : (v * 100).toFixed(d) + '%');
 export const fP = (v, d = 2) => (!ok(v) ? '—' : sgn(v) + Math.abs(v).toFixed(d) + '%');
-// A trade's result in the unit picked in the corner: R, $ or % of the account.
-export const uv = t => { if (cfg.unit === 'R') return rOf(t); const u = usdOf(t); return cfg.unit === '$' ? u : u != null && cfg.account ? (u / cfg.account) * 100 : null; };
+// A trade's result in the unit picked in the corner: R, $ or % of its account.
+export const uv = t => { if (cfg.unit === 'R') return rOf(t); const u = usdOf(t), size = sizeOf(t); return cfg.unit === '$' ? u : u != null && size ? (u / size) * 100 : null; };
 export const fu = (v, d) => (cfg.unit === '$' ? f$(v) : cfg.unit === '%' ? fP(v, d) : fR(v, d));
 export const tone = v => (!ok(v) || Math.abs(v) < 1e-9 ? '' : v > 0 ? 'up' : 'dn');
 export const num = v => { v = String(v ?? '').trim().replace(/\s/g, '').replace(',', '.'); return v === '' || !Number.isFinite(+v) ? null : +v; };
@@ -76,6 +76,7 @@ const P = {
   box: '<rect x="4" y="7" width="16" height="10" rx="1.5"/>',
   arrow: '<path d="M4.5 19.5 19 5M19 5h-7.5M19 5v7.5"/>',
   text: '<path d="M5 6.5V4.5h14v2M12 4.5v15M9 19.5h6"/>',
+  flask: '<path d="M9.5 3h5M10.5 3v6L5 18.6A1.6 1.6 0 0 0 6.4 21h11.2a1.6 1.6 0 0 0 1.4-2.4L13.5 9V3M7.6 15h8.8"/>',
   mute: '<path d="M11 5 6.5 9H3.5v6h3l4.5 4z"/><path d="m16 9.5 5 5m0-5-5 5"/>',
   rain: '<path d="M7 15.5a4 4 0 1 1 .9-7.9 5.5 5.5 0 0 1 10.3 1.6 3.2 3.2 0 0 1-.7 6.3z"/><path d="m8.5 18.5-1 2.5m5-2.5-1 2.5m5-2.5-1 2.5"/>',
   wave: '<path d="M2.5 12c2.4-5 4.8-5 7.2 0s4.8 5 7.2 0c1.2-2.5 2.4-3.2 4.6-2.6"/>',

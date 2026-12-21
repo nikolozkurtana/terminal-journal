@@ -35,9 +35,16 @@ export const cfg = (() => {
   }
   const d = raw.dash || {};
   c.dash = { order: [...new Set([...(d.order || []).filter(w => WIDGETS.includes(w)), ...WIDGETS])], hidden: (d.hidden || []).filter(w => WIDGETS.includes(w)) };
+  if (!raw.demos?.length) c.demos = [{ id: 'demo', name: 'Backtesting', size: c.account || 10000 }]; // there is always one to log into
   return c;
 })();
 export const saveCfg = () => localStorage.setItem('cfg', JSON.stringify(cfg));
+// Backtesting accounts: their trades have test 'back' and never count in live results. A backtest without one belongs to the first.
+export const demoOf = t => cfg.demos.find(d => d.id === t.acct) || cfg.demos[0];
+export const demoTrades = d => S.trades.filter(t => t.test === 'back' && demoOf(t) === d);
+export const sizeOf = t => (t.test === 'back' ? demoOf(t).size : cfg.account); // the balance a trade's % is measured against
+export const acctName = t => (t.test === 'back' ? demoOf(t).name : cfg.props.find(p => p.id === t.acct)?.name || '');
+export const inAcct = id => ({ acct: id, test: cfg.demos.some(d => d.id === id) ? 'back' : 'live' }); // the account decides whether a trade is a backtest
 export const instruments = () => Object.keys(cfg.pv);
 
 // ---------- IndexedDB ----------
@@ -145,11 +152,10 @@ export function exportCSV(list = S.trades, name = 'trades') {
     'contracts', 'fees', 'stopPts', 'risk$', 'pnl$', 'R', 'rulesFollowed', 'model', 'mistakes', 'emotions', 'minutes', 'test', 'account',
     'confidence', 'focus', 'setupRating', 'stopHonoured', 'exitedAsPlanned', 'revenge', 'overLimit', 'htf', 'ltf', 'why', 'notes'];
   const q = v => { const s = v == null ? '' : String(v); return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const acct = id => cfg.props.find(p => p.id === id)?.name || '';
   const rows = list.slice().sort(chrono).map(t => [t.date, t.time, t.timeOut, t.instrument, dirOf(t) > 0 ? 'long' : dirOf(t) < 0 ? 'short' : '',
     t.session, t.setup, t.grade, t.bias, t.entry, t.stop, t.target, t.exit, t.contracts, t.fees, stopPts(t), round(riskOf(t)), round(usdOf(t)),
     round(rOf(t), 3), t.rules !== false ? 'yes' : 'no', (t.model || []).join(' | '), (t.mistakes || []).join(' | '), (t.emotions || []).join(' | '),
-    minutesBetween(t.time, t.timeOut), t.test === 'back' ? 'backtest' : 'live', acct(t.acct), t.conf, t.focus, t.setupRating,
+    minutesBetween(t.time, t.timeOut), t.test === 'back' ? 'backtest' : 'live', acctName(t), t.conf, t.focus, t.setupRating,
     yesNo(t.exec?.stop), yesNo(t.exec?.plan), yesNo(t.exec?.revenge), yesNo(t.exec?.limit), t.htf, t.ltf, t.why, t.notes].map(q).join(','));
   download(`terminal-${name}-${ymd(new Date())}.csv`, '﻿' + [cols.join(','), ...rows].join('\n'), 'text/csv');
 }
@@ -212,6 +218,8 @@ export async function importJSON(text) {
       size: n(p.size), target: n(p.target), dd: n(p.dd), daily: n(p.daily), minDays: n(p.minDays), split: n(p.split), trailing: p.trailing !== false,
       payouts: (Array.isArray(p.payouts) ? p.payouts : []).filter(x => isDate(x?.date) && n(x.amount) != null).map(x => ({ date: x.date, amount: n(x.amount) })),
     });
+    const demos = (Array.isArray(d.cfg.demos) ? d.cfg.demos : []).filter(x => typeof x?.id === 'string' && x.id && n(x.size) > 0).map(x => ({ id: x.id.slice(0, 40), name: str(x.name, 60) || 'Backtesting', size: x.size }));
+    cfg.demos = [...demos, ...cfg.demos.filter(x => !demos.some(y => y.id === x.id))];
     if (n(d.cfg.study?.min) != null) cfg.study.min = Math.max(cfg.study.min, n(d.cfg.study.min));
     saveCfg();
   }

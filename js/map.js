@@ -72,7 +72,7 @@ function build() {
   const td = new Date().toISOString().slice(0, 10);
   const G = [], nodes = [], byId = new Map(), links = [];
   const group = (key, name, color, items, unit = 'notes') => { const g = { key, name, color, rgb: css2rgb(color), items, unit }; G.push(g); return g; };
-  const trades = S.trades.slice().sort(chrono);
+  const trades = S.trades.filter(t => t.test !== 'back').sort(chrono);
   const days = Object.values(S.days).sort((a, b) => a.date.localeCompare(b.date));
   group('trades', 'Trades', '#ffffff', trades.map(t => { const r = rOf(t);
     return { id: 't:' + t.id, sub: t.setup || 'No setup', title: t.setup || 'Trade', meta: `${relDay(t.date)} · ${t.instrument || ''} · ${r == null ? 'open' : fR(r)}`, text: t.notes,

@@ -45,9 +45,14 @@ export function greet() {
 }
 
 export { hasPlan, hasReview };
-// Stats for each of the last `n` weeks (Mon–Sun), oldest first.
-export function weekly(ts, n = 8) {
-  const mon = mondayOf(today());
+// Options for picking a trade's account: Personal, prop accounts, then the backtesting ones.
+export function acctOptions(on, props = cfg.props.filter(p => p.status === 'active' || p.id === on)) {
+  const o = x => `<option value="${esc(x.id)}" ${x.id === on ? 'selected' : ''}>${esc(x.name || x.firm || 'Account')}</option>`;
+  return `<option value="">Personal</option>${props.map(o).join('')}<optgroup label="Backtesting · stays out of your stats">${cfg.demos.map(o).join('')}</optgroup>`;
+}
+// Stats for each of the `n` weeks (Mon–Sun) up to `end`, oldest first.
+export function weekly(ts, n = 8, end = today()) {
+  const mon = mondayOf(end);
   return [...Array(n)].map((_, i) => {
     const a = addDays(mon, -7 * (n - 1 - i)), b = addDays(a, 7);
     return { from: a, ...stats(ts.filter(t => t.date >= a && t.date < b)) };

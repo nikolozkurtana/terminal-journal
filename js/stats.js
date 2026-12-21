@@ -1,6 +1,6 @@
 // Analytics: overview, edge, mind, breakdowns, report. Results follow the R / $ / % switch; win rate, profit factor and the edge score stay in R.
 import { stats, statsU, group, histogram, rOf, riskOf, plannedRR, minutesBetween, parseYmd, addDays, dirOf, isClosed, chrono, edgeScore, habits, readiness, readyWord, sessionAt, SESSIONS } from './core.js';
-import { S, cfg, download, saveCfg } from './db.js';
+import { S, cfg, download, saveCfg, demoTrades } from './db.js';
 import { $, esc, fR, fN, pct, tone, icon, kpi, hbars, mountCurve, seg, segVal, today, nowHM, dateLabel, MOODS, initials, uv, fu, gauge, toast, sheet, tog } from './ui.js';
 import { weekly, tradeItem, gmt } from './parts.js';
 import { aiKey, setAiKey, askJSON } from './ai.js';
@@ -10,11 +10,15 @@ const UNIT = { R: 'R multiples', $: 'dollars', '%': '% of account' };
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], WDL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const GRADES = ['A+', 'A', 'B', 'C'], READY_W = ['Prime', 'Ready', 'Needs work', 'Sit out', 'Not rated'];
 const DUR = [[5, 'Under 5m'], [15, '5–15m'], [30, '15–30m'], [60, '30–60m'], [120, '1–2h'], [Infinity, 'Over 2h']];
-let range = 'all', inst = '', test = 'live', tab = 'overview', root = null, ci = 0, curve = null;
+let range = 'all', inst = '', tab = 'overview', root = null, ci = 0, curve = null, src = null;
 
+// The backtesting account on show (Backtest page), or undefined on Analytics, which only ever counts live trades.
+const demo = () => src.demo?.();
+const pool = () => (demo() ? demoTrades(demo()) : S.trades.filter(t => t.test !== 'back'));
+const tabs = () => (demo() ? [TABS[0], ['trades', 'Trades'], TABS[1], TABS[3]] : TABS); // Mind and Report read the live journal
 function scope() {
-  const from = range === 'all' ? '' : addDays(today(), 1 - +range);
-  return S.trades.filter(t => t.date >= from && (!inst || t.instrument === inst) && (test === 'all' || (t.test === 'back') === (test === 'back')));
+  const from = demo() || range === 'all' ? '' : addDays(today(), 1 - +range); // a backtest's dates are history, so "last 30 days" says nothing
+  return pool().filter(t => t.date >= from && (!inst || t.instrument === inst));
 }
 const wdi = t => (parseYmd(t.date).getDay() + 6) % 7;
 const ses = t => t.session || sessionAt(t.date, t.time) || '—';
@@ -51,10 +55,10 @@ function distro(vals) {
 // ---------- overview ----------
 function overview(ts) {
   const s = stats(ts), u = statsU(ts, uv), closed = ts.filter(isClosed);
-  const wk = weekly(ts), wu = wk.map(w => statsU(ts.filter(t => t.date >= w.from && t.date < addDays(w.from, 7)), uv)), wl = w => dateLabel(w.from, { day: 'numeric', month: 'short' });
+  const size = demo() ? demo().size : cfg.account, wk = weekly(ts, 8, demo() ? ts[0].date : today()), wu = wk.map(w => statsU(ts.filter(t => t.date >= w.from && t.date < addDays(w.from, 7)), uv)), wl = w => dateLabel(w.from, { day: 'numeric', month: 'short' });
   const holds = closed.map(t => minutesBetween(t.time, t.timeOut)).filter(m => m != null);
   const rrs = ts.map(plannedRR).filter(v => v != null && v > 0), days = new Set(closed.map(t => t.date)).size;
-  const over = cfg.account ? ts.filter(t => riskOf(t) / cfg.account > (cfg.maxRiskPct || 2) / 100).length : 0;
+  const over = size ? ts.filter(t => riskOf(t) / size > (cfg.maxRiskPct || 2) / 100).length : 0;
   const kept = statsU(closed.filter(t => t.rules !== false), uv), broke = statsU(closed.filter(t => t.rules === false), uv);
   const nc = Math.ceil(cfg.model.length / 2), confl = nc ? statsU(closed.filter(t => (t.model || []).length >= nc), uv) : null;
   const ranked = u.pts.slice().sort((a, b) => b.v - a.v).map(p => p.t), best = ranked.slice(0, 3), worst = ranked.slice(Math.max(best.length, ranked.length - 3)).reverse();
@@ -73,7 +77,7 @@ function overview(ts) {
     ${mini('Avg hold time', holds.length ? Math.round(holds.reduce((a, b) => a + b, 0) / holds.length) + ' min' : '—', '', 'Needs entry and exit time')}
     ${mini('Trades per day', days ? fN(closed.length / days, 1) : '—', '', `${days} trading days`)}
     ${mini('Rules followed', pct(s.rules), s.rules != null && s.rules < 0.9 ? 'dn' : '')}
-    ${mini(`Over ${cfg.maxRiskPct || 2}% risk`, cfg.account ? over : '—', over ? 'dn' : '', cfg.account ? 'Trades risking more than your max' : 'Set account size in your profile')}`)}
+    ${mini(`Over ${cfg.maxRiskPct || 2}% risk`, size ? over : '—', over ? 'dn' : '', size ? 'Trades risking more than your max' : 'Set account size in your profile')}`)}
   ${row('g2', card(cfg.unit === 'R' ? 'R distribution' : 'Result distribution', 'How often each result happens', 'var(--cyan)', distro(u.pts.map(p => p.v)))
     + card('Discipline', 'What breaking your rules costs', 'var(--violet)', `<div class="vs"><div><small>Rules followed</small><b class="${tone(kept.avg)}">${fu(kept.avg)}</b><span>avg · ${kept.pts.length} trades</span></div>
       <div><small>Rules broken</small><b class="${tone(broke.avg)}">${fu(broke.avg)}</b><span>avg · ${broke.pts.length} trades</span></div></div>
@@ -81,6 +85,11 @@ function overview(ts) {
   ${row('g2', card('Best trades', 'Your top results in this range', 'var(--green)', best.map(t => tradeItem(t)).join('') || '<p class="empty">No closed trades yet.</p>')
     + card('Worst trades', 'Study these before your next session', 'var(--red)', worst.map(t => tradeItem(t)).join('') || '<p class="empty">Not enough closed trades yet.</p>'))}`;
 }
+
+// ---------- trades (Backtest page only; live ones have My trades) ----------
+const inTable = () => (demo() ? `&acct=${encodeURIComponent(demo().id)}` : ''); // My trades, filtered to this account
+const trades = ts => `<div class="card" style="--i:${ci++}"><div class="card-h"><div><h3><span class="dotc" style="--c:var(--amber)"></span>Trades</h3><p>${ts.length > 100 ? `The newest 100 of ${ts.length}` : 'Newest first'} · click one to open or edit it</p></div>
+    <button class="btn sm" data-go="trades?${inTable().slice(1)}">${icon('list', 14)} Open as a table</button></div>${ts.slice(0, 100).map(t => tradeItem(t)).join('')}</div>`;
 
 // ---------- edge ----------
 const scoreC = v => (v >= 75 ? 'var(--green)' : v >= 60 ? 'var(--ac)' : v >= 45 ? 'var(--amber)' : 'var(--red)');
@@ -161,7 +170,7 @@ function mind(ts) {
 
 // ---------- breakdowns ----------
 function breakdowns(ts) {
-  const closed = ts.filter(isClosed), q = k => v => `trades?${k}=${encodeURIComponent(v)}`;
+  const closed = ts.filter(isClosed), q = k => v => `trades?${k}=${encodeURIComponent(v)}${inTable()}`;
   const dur = t => { const m = minutesBetween(t.time, t.timeOut); return m == null ? null : DUR.find(([x]) => m < x)[1]; };
   const model = cfg.model.map(m => { const yes = closed.filter(t => (t.model || []).includes(m)); return { k: m, n: yes.length, a: statsU(yes, uv), b: statsU(closed.filter(t => !(t.model || []).includes(m)), uv), w: stats(yes).win }; })
     .filter(x => x.n).sort((x, y) => (y.a.avg ?? -1e9) - (x.a.avg ?? -1e9));
@@ -208,7 +217,7 @@ function reportCSV(ts) {
 
 // ---------- AI: one plain-text prompt, copied for any chat or sent to Gemini with the trader's own key ----------
 const clip = (s, n = 300) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
-const scopeTxt = () => `${range === 'all' ? 'all time' : `last ${range} days`}, ${{ live: 'live trades', back: 'backtests', all: 'live and backtest' }[test]}${inst ? ', ' + inst : ''}`;
+const scopeTxt = () => `${range === 'all' ? 'all time' : `last ${range} days`}, live trades${inst ? ', ' + inst : ''}`;
 function aiPrompt(ts, words = true) {
   const cl = ts.filter(isClosed), s = stats(ts), e = edgeScore(ts), h = habits(ts, hopt());
   const fmt = gs => gs.map(x => `${x.k} ${fR(x.totR, 1)} · ${pct(x.win)} · ${x.closed}`).join(' | ') || 'none';
@@ -315,37 +324,37 @@ async function copyPrompt(ts) {
 }
 
 // ---------- page ----------
-const VIEWS = { overview, edge, mind, breakdowns, report };
+const VIEWS = { overview, trades, edge, mind, breakdowns, report };
 function draw(anim) {
   const sb = $('#sb', root), ts = scope();
   ci = 0; curve = null;
   sb.className = anim ? 'glide' : '';
-  $('#ssub', root).textContent = `${ts.filter(isClosed).length} closed trades · results in ${UNIT[cfg.unit]}`;
-  sb.innerHTML = !S.trades.length ? empty('No trades yet. Log your first one and this page fills itself in.', true) : !ts.length ? empty('No trades match these filters.') : VIEWS[tab](ts);
+  if (!demo()) $('#ssub', root).textContent = `${ts.filter(isClosed).length} closed trades · results in ${UNIT[cfg.unit]}`;
+  sb.innerHTML = !pool().length ? empty(demo() ? 'No trades on this account yet. Log one, or import a CSV from your backtesting platform, and its stats show up here.' : 'No trades yet. Log your first one and this page fills itself in.', true) : !ts.length ? empty('No trades match these filters.') : VIEWS[tab](ts);
   const el = $('#curve', sb);
   if (el && curve) mountCurve(el, curve, { fmt: v => fu(v) });
 }
 function paint(anim) {
-  const y = scrollY, insts = [...new Set(S.trades.map(t => t.instrument).filter(Boolean))].sort();
+  const y = scrollY, insts = [...new Set(pool().map(t => t.instrument).filter(Boolean))].sort();
   if (!insts.includes(inst)) inst = '';
-  root.innerHTML = `<div class="pg">
-    <header class="ph"><div><h1>Analytics</h1><p id="ssub"></p></div><div class="ph-r"><button class="av" data-act="profile" aria-label="Profile">${esc(initials(cfg.name))}</button></div></header>
-    <div class="tabs" role="tablist" aria-label="Analytics views">${TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}" data-go="stats/${k}">${l}</button>`).join('')}</div>
+  root.innerHTML = `<div class="pg">${src.head()}
+    <div class="tabs" role="tablist" aria-label="Views">${tabs().map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}" data-go="${src.path}/${k}">${l}</button>`).join('')}</div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
-      <div style="width:min(100%,330px)">${seg('range', [['all', 'All time'], ['90', '90D'], ['30', '30D'], ['7', '7D']], range, 'sm')}</div>
-      <div style="width:min(100%,270px)">${seg('test', [['live', 'Live'], ['back', 'Backtest'], ['all', 'Both']], test, 'sm')}</div>
+      ${demo() ? '' : `<div style="width:min(100%,330px)">${seg('range', [['all', 'All time'], ['90', '90D'], ['30', '30D'], ['7', '7D']], range, 'sm')}</div>`}
       ${insts.length > 1 ? `<div style="width:min(100%,320px)">${seg('inst', [['', 'All'], ...insts.map(i => [i, esc(i)])], inst, 'sm')}</div>` : ''}
     </div><div id="sb"></div></div>`;
   draw(anim);
   if (!anim) scrollTo(0, y);
 }
 
-export default {
+// One stats page. Analytics runs it over live trades; the Backtest page over one of its accounts (`demo`), with its own head.
+export const statsPage = opts => ({
   render(el, p = {}) {
-    root = el; tab = TABS.some(t => t[0] === p.sub) ? p.sub : 'overview';
+    src = opts; root = el; tab = tabs().some(t => t[0] === p.sub) ? p.sub : 'overview';
     paint(true);
-    el.oninput = e => { if (!e.target.closest('[data-seg]')) return; range = segVal(el, 'range') || 'all'; test = segVal(el, 'test') || 'live'; inst = segVal(el, 'inst'); draw(false); };
+    el.oninput = e => { if (!e.target.closest('[data-seg]')) return; if (!demo()) range = segVal(el, 'range') || 'all'; inst = segVal(el, 'inst'); draw(false); };
     el.onclick = e => {
+      opts.onClick?.(e);
       if (e.target.closest('[data-tog="aiwords"]')) { cfg.aiWords = !cfg.aiWords; saveCfg(); } // runs before the shared handler flips the switch
       const a = e.target.closest('[data-sa]')?.dataset.sa;
       if (a === 'csv') reportCSV(scope());
@@ -362,4 +371,8 @@ export default {
   },
   refresh() { if (!root) return; root.classList.add('quiet'); paint(false); }, // data changed: same tab, filters and scroll, no entrance animation
   destroy() { root = null; },
-};
+});
+export default statsPage({
+  path: 'stats',
+  head: () => `<header class="ph"><div><h1>Analytics</h1><p id="ssub"></p></div><div class="ph-r"><button class="av" data-act="profile" aria-label="Profile">${esc(initials(cfg.name))}</button></div></header>`,
+});

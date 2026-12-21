@@ -134,4 +134,10 @@ await assert.rejects(AI.askJSON('sys', 'text', {}), /refused this key/);
 assert.strictEqual(hit.length, 2); // the list, then the remembered model, then stop
 AI.setAiKey('');
 assert.strictEqual(AI.aiKey(), ''); assert.ok(!LS.has('gemini-model'));
+
+// Backtests earn the Lab rat badge and nothing else: no XP, streaks or result badges
+const bts = [...Array(12)].map((_, i) => ({ date: J.addDays('2025-03-03', i), entry: 100, stop: 90, exit: 150, grade: 'A+', test: 'back' }));
+const p0 = J.progress({ trades: ts, days: {}, notes: [] }), p1 = J.progress({ trades: [...ts, ...bts], days: {}, notes: [] });
+assert.strictEqual(p1.xp, p0.xp);
+assert.deepStrictEqual(p1.ach.filter((a, i) => a.on !== p0.ach[i].on).map(a => a.id), ['lab']);
 console.log('all tests passed');

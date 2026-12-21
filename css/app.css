@@ -676,6 +676,16 @@ kbd{font:10.5px var(--mono);color:var(--t3);border:1px solid var(--b2);border-ra
 .acct-h h3{margin:0;font-size:16px;font-weight:600;letter-spacing:-.02em}
 .acct-h small{color:var(--t3);font-size:12px}
 .bal{font:600 28px var(--mono);letter-spacing:-.04em}
+/* backtesting accounts: pick one, everything below follows it */
+.demos{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:12px;margin-bottom:18px}
+.demos button{text-align:left;display:flex;flex-direction:column;gap:4px;transition:border-color .15s,box-shadow .2s}
+.demos button:hover{border-color:var(--b3)}
+.demos button.on{border-color:color-mix(in srgb,var(--amber) 55%,transparent);box-shadow:0 0 30px -14px var(--amber)}
+.demos b{font-size:14px;font-weight:560}
+.demos .bal{font-size:24px;margin-top:6px}
+.demos small{color:var(--t3);font-size:12px}
+.demos .new{align-items:center;justify-content:center;gap:8px;min-height:112px;border-style:dashed;color:var(--t3);background:none;font-size:13px}
+.demos .new:hover{color:var(--tx)}
 .lim{display:grid;gap:10px}
 .lim>div{font-size:12.5px;color:var(--t2)}
 .lim .kvl{font-size:12.5px}

@@ -1,6 +1,7 @@
 // Trade detail, the full-page trade form (live risk maths, limits, execution, psychology) and chart viewer (drawing lives in draw.js).
 import { rOf, usdOf, riskOf, plannedRR, stopPts, dirOf, sizeFor, outcome, sessionAt, minutesBetween, stats, SESSIONS } from './core.js';
-import { S, cfg, saveCfg, saveTrade, deleteTrade, getImg, putImg, instruments } from './db.js';
+import { S, cfg, saveCfg, saveTrade, deleteTrade, getImg, putImg, instruments, demoOf, demoTrades, sizeOf, acctName, inAcct } from './db.js';
+import { acctOptions } from './parts.js';
 import { $, $$, esc, fR, f$, fN, fu, uv, pct, tone, icon, sheet, pushLayer, topLayer, closeLayer, closeAll, toast, seg, segVal, chips, chipVals, rate, tog, num, uid, today, nowHM, relDay, dateLabel, compress, go } from './ui.js';
 import { shareTrade } from './share.js';
 import { panzoom, redraw } from './draw.js';
@@ -16,7 +17,7 @@ const SECTIONS = [
   ['psych', 'Psychology', 'How you felt and what slipped. Honest answers pay off here.', 'var(--amber)'],
   ['charts', 'Charts', 'Drop, paste or pick. Click one to draw on it.', 'var(--violet)'],
   ['notes', 'Notes', 'Why you took it, and the review after.', 'var(--pink)'],
-  ['account', 'Account', 'Live or backtest, and which account it counts for.', 'var(--t2)'],
+  ['account', 'Account', 'Which account it counts for. Backtesting accounts stay out of your stats.', 'var(--t2)'],
 ];
 const FAST = ['when', 'prices', 'setup'];
 const EXEC = [['stop', 'Honoured my stop'], ['plan', 'Exited as planned'], ['revenge', 'Revenge trade'], ['limit', 'Over my trade limit']];
@@ -32,7 +33,7 @@ async function showDetail(L, body, id) {
   if (!t) { closeLayer(); return; }
   // An unreadable chart mustn't keep the trade from opening.
   const imgs = await loadImgs(t).catch(() => []), r = rOf(t), u = usdOf(t), v = uv(t), o = outcome(r), d = dirOf(t), risk = riskOf(t), rr = plannedRR(t), held = minutesBetween(t.time, t.timeOut);
-  const model = [...new Set([...cfg.model, ...(t.model || [])])], acct = cfg.props.find(p => p.id === t.acct);
+  const model = [...new Set([...cfg.model, ...(t.model || [])])], bt = t.test === 'back', size = sizeOf(t);
   const ex = EXEC.filter(([k]) => t.exec?.[k] === true || t.exec?.[k] === false);
   const good = (t.emotions || []).filter(e => !cfg.hurt.includes(e)), bad = (t.emotions || []).filter(e => cfg.hurt.includes(e));
   const rated = [['Confidence', t.conf], ['Focus', t.focus], ['Setup quality', t.setupRating]].filter(x => x[1]);
@@ -42,14 +43,14 @@ async function showDetail(L, body, id) {
       <div class="td-hero"><div><div class="lbl">${esc(relDay(t.date))}${t.time ? ' · ' + esc(t.time) : ''}${t.timeOut ? '–' + esc(t.timeOut) : ''}</div>
         <div class="big mono ${tone(v ?? r)}" style="margin-top:10px">${v != null ? fu(v) : r == null ? 'Open' : fR(r)}</div><div class="mono t2" style="margin-top:6px">${cfg.unit === 'R' ? f$(u) : fR(r)}</div></div>
         <span class="pill c" style="--c:${o === 'win' ? 'var(--green)' : o === 'loss' ? 'var(--red)' : 'var(--t2)'}">${{ win: 'Win', loss: 'Loss', be: 'Breakeven', open: 'Open' }[o]}</span></div>
-      <div class="td-meta">${[t.instrument, d ? (d > 0 ? 'Long' : 'Short') : '', t.session, t.grade && 'Grade ' + t.grade, t.bias && 'Bias ' + t.bias, t.htf && t.ltf ? `${t.htf} → ${t.ltf}` : t.htf || t.ltf, acct?.name].filter(Boolean).map(x => `<span class="pill">${esc(x)}</span>`).join('')}
-        ${t.test === 'back' ? '<span class="pill c" style="--c:var(--amber)">Backtest</span>' : ''}
+      <div class="td-meta">${[t.instrument, d ? (d > 0 ? 'Long' : 'Short') : '', t.session, t.grade && 'Grade ' + t.grade, t.bias && 'Bias ' + t.bias, t.htf && t.ltf ? `${t.htf} → ${t.ltf}` : t.htf || t.ltf, !bt && acctName(t)].filter(Boolean).map(x => `<span class="pill">${esc(x)}</span>`).join('')}
+        ${bt ? `<span class="pill c" style="--c:var(--amber)">Backtest · ${esc(acctName(t))}</span>` : ''}
         ${t.rules === false ? '<span class="pill c" style="--c:var(--red)">Rule broken</span>' : '<span class="pill c" style="--c:var(--green)">Rules followed</span>'}</div>
       ${imgs.length ? `<div class="gal"><button class="gal-main" id="gm" aria-label="Open chart full screen"><img src="${imgs[0].data}" alt="Chart">${imgs[0].tf ? `<span class="pill gal-tf">${esc(imgs[0].tf)}</span>` : ''}</button>
         ${imgs.length > 1 ? `<div class="gal-th">${imgs.map((im, i) => `<button class="${i ? '' : 'on'}" data-g="${i}" aria-label="Chart ${i + 1}"><img src="${im.data}" alt=""></button>`).join('')}</div>` : ''}</div>` : ''}
       <div class="kv" style="margin-top:14px">
         ${[['Entry', fN(t.entry)], ['Stop', fN(t.stop)], ['Target', fN(t.target)], ['Exit', fN(t.exit)], ['Size', t.contracts ? `${t.contracts} ct` : '—'], ['Stop pts', fN(stopPts(t))],
-          ['Risk', f$(risk, false)], ['Risk %', cfg.account && risk ? pct(risk / cfg.account, 2) : '—'], ['Planned', rr == null ? '—' : '1:' + fN(rr, 1)], ['Fees', t.fees ? f$(t.fees, false) : '—'],
+          ['Risk', f$(risk, false)], ['Risk %', size && risk ? pct(risk / size, 2) : '—'], ['Planned', rr == null ? '—' : '1:' + fN(rr, 1)], ['Fees', t.fees ? f$(t.fees, false) : '—'],
           ['Held', held == null ? '—' : held + ' min'], ['P&L', f$(u)], ...rated.map(([k, x]) => [k, x + '/10'])].map(([k, x]) => `<div><small>${k}</small><b>${x}</b></div>`).join('')}</div>
       ${ex.length ? `<div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--orange)"></span>Execution</div><div class="mlist">${ex.map(([k, l]) => {
         const good = k === 'stop' || k === 'plan' ? t.exec[k] : !t.exec[k];
@@ -62,7 +63,7 @@ async function showDetail(L, body, id) {
       ${t.why ? `<div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--cyan)"></span>Why I took it</div><p class="prose">${esc(t.why)}</p></div>` : ''}
       ${t.notes ? `<div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--violet)"></span>Review</div><p class="prose">${esc(t.notes)}</p></div>` : ''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:26px">
-        <button class="btn" id="day">${icon('journal', 15)} Open day</button><button class="btn" id="dup">${icon('copy', 15)} Duplicate</button>
+        ${bt ? '' : `<button class="btn" id="day">${icon('journal', 15)} Open day</button>`}<button class="btn" id="dup">${icon('copy', 15)} Duplicate</button>
         <button class="btn" id="sh">${icon('share', 15)} Share</button><button class="btn danger" id="del">${icon('trash', 15)} Delete</button></div>
     </div>`;
   body.scrollTop = 0;
@@ -83,7 +84,7 @@ async function showDetail(L, body, id) {
   $('#ed', body).onclick = async () => { await closeLayer(); tradeForm(id, { reopen: true }); };
   $('#sh', body).onclick = () => shareTrade(id);
   $('#dup', body).onclick = async () => { await closeLayer(); tradeForm(null, { dup: t }); };
-  $('#day', body).onclick = async () => { await closeAll(); go('journal/' + t.date); };
+  if (!bt) $('#day', body).onclick = async () => { await closeAll(); go('journal/' + t.date); };
   $('#del', body).onclick = async () => {
     if (!confirm('Delete this trade and its charts?')) return;
     try { const undo = await deleteTrade(id); await closeLayer(); toast('Trade deleted', { action: 'Undo', onAction: () => undo?.() }); }
@@ -92,7 +93,7 @@ async function showDetail(L, body, id) {
 }
 
 // =================== form (full page) ===================
-export async function tradeForm(id, { date, dup, reopen } = {}) {
+export async function tradeForm(id, { date, dup, reopen, demo } = {}) { // demo: the backtesting account a new trade goes to
   let t, imgs = [];
   if (id) {
     const x = S.trades.find(y => y.id === id);
@@ -101,15 +102,17 @@ export async function tradeForm(id, { date, dup, reopen } = {}) {
   } else if (dup) {
     t = { ...structuredClone(dup), id: uid(), date: today(), time: nowHM(), timeOut: '', exit: null, pnl: null, imgIds: [], mistakes: [], emotions: [], notes: '', why: '',
       rules: true, exec: {}, conf: null, focus: null, created: undefined, updated: undefined };
+    if (t.test === 'back') Object.assign(t, { date: dup.date, time: '' }); // a backtest carries on where it was, not today
     t.session = sessionAt(t.date, t.time);
   } else {
-    const d = date || today(), tm = d === today() ? nowHM() : '', last = S.trades[0];
+    const bt = cfg.demos.find(x => x.id === demo), last = bt ? demoTrades(bt)[0] : S.trades.find(x => x.test !== 'back');
+    const d = date || (bt && last?.date) || today(), tm = !bt && d === today() ? nowHM() : '';
     const taken = S.trades.filter(x => x.date === d && x.test !== 'back').length;
     const inst = last?.instrument && cfg.pv[last.instrument] != null ? last.instrument : instruments()[0] || '';
-    t = { id: uid(), date: d, time: tm, timeOut: '', instrument: inst, session: sessionAt(d, tm), setup: '', bias: S.days[d]?.bias || '', grade: '',
-      model: [], mistakes: [], emotions: [], rules: true, imgIds: [], test: 'live',
-      acct: cfg.props.some(p => p.id === last?.acct && p.status === 'active') ? last.acct : '',
-      exec: { limit: cfg.maxTrades && taken >= cfg.maxTrades ? true : null } };
+    t = { id: uid(), date: d, time: tm, timeOut: '', instrument: inst, session: sessionAt(d, tm), setup: '', bias: (!bt && S.days[d]?.bias) || '', grade: '',
+      model: [], mistakes: [], emotions: [], rules: true, imgIds: [],
+      ...inAcct(bt ? bt.id : cfg.props.some(p => p.id === last?.acct && p.status === 'active') ? last.acct : ''),
+      exec: { limit: !bt && cfg.maxTrades && taken >= cfg.maxTrades ? true : null } };
   }
   const { L, body } = sheet('', { cls: 'full' });
   mountForm(L, body, t, imgs, async saved => {
@@ -133,7 +136,7 @@ function mountForm(L, body, t, imgs, done) {
     return `<section class="fp-sec ${hidden().has(k) ? 'off' : ''}" data-s="${k}"><header><h4><span class="dotc" style="--c:${c}"></span>${h}</h4><p>${p}</p></header><div style="min-width:0">${inner}</div></section>`;
   };
   body.innerHTML = `<form id="tf" autocomplete="off" novalidate>
-    <div class="sheet-h"><button type="button" class="btn sm" id="cx">${icon('x', 14)} Cancel</button><b>${t.updated ? 'Edit trade' : 'Log a trade'}</b>
+    <div class="sheet-h"><button type="button" class="btn sm" id="cx">${icon('x', 14)} Cancel</button><b id="fh"></b>
       <div style="display:flex;gap:6px;align-items:center">
         <button type="button" class="btn sm ghost" id="ffast" aria-label="Switch between fast log and the full form" data-tip="Fast log shows only when, prices and setup">${icon('bolt', 14)}<span class="only-d" id="ffl">${cfg.fast ? 'Full form' : 'Fast log'}</span></button>
         <button type="button" class="btn sm ghost icon" id="fcz" aria-label="Choose form sections" data-tip="Choose sections">${icon('sliders', 15)}</button>
@@ -147,7 +150,7 @@ function mountForm(L, body, t, imgs, done) {
       ${sec('prices', `<div class="row4">${['entry', 'stop', 'target', 'exit'].map(k => `<label class="fld"><span>${k[0].toUpperCase() + k.slice(1)}</span><input class="inp num" name="${k}" inputmode="decimal" value="${n(t[k])}" placeholder="0.00"></label>`).join('')}</div>
         <div class="row4"><label class="fld"><span>Contracts</span><input class="inp num" name="contracts" inputmode="decimal" value="${n(t.contracts)}" placeholder="1"></label>
           <label class="fld"><span>Fees $</span><input class="inp num" name="fees" inputmode="decimal" value="${n(t.fees)}" placeholder="0"></label>
-          <label class="fld"><span>Risk $ <span class="t3">no contracts</span></span><input class="inp num" name="risk" inputmode="decimal" value="${n(t.risk)}" placeholder="${cfg.riskUsd ?? '—'}"></label>
+          <label class="fld"><span>Risk $ <span class="t3">no contracts</span></span><input class="inp num" name="risk" inputmode="decimal" value="${n(t.risk)}"></label>
           <label class="fld"><span>Actual P&amp;L $ <span class="t3">optional</span></span><input class="inp num" name="pnl" inputmode="decimal" value="${n(t.pnl)}" placeholder="partials"></label></div>
         <div class="calc" id="calc"></div><div id="cw"></div>`)}
       ${sec('setup', `<label class="fld"><span>Setup</span><input class="inp" name="setup" value="${esc(t.setup || '')}" placeholder="Sweep → MSS → FVG" list="dl-setups"></label>
@@ -166,8 +169,7 @@ function mountForm(L, body, t, imgs, done) {
       ${sec('charts', `<div class="thumbs" id="th"></div><label class="drop" id="drop" style="margin-top:12px">${icon('image', 22)}<b>Drop charts here</b>or click to pick · Ctrl+V pastes a screenshot<input type="file" accept="image/*" multiple hidden id="fi"></label>`)}
       ${sec('notes', `<label class="fld"><span>Why I took it</span><textarea class="inp" name="why" placeholder="Swept the Asia low into the H1 FVG, MSS on the 5m, entered on the retrace…">${esc(t.why || '')}</textarea></label>
         <label class="fld"><span>Review</span><textarea class="inp" name="notes" placeholder="What happened, and what I would do differently">${esc(t.notes || '')}</textarea></label>`)}
-      ${sec('account', `<div class="fld"><span>Type</span>${seg('test', [['live', 'Live'], ['back', 'Backtest']], t.test === 'back' ? 'back' : 'live', 'sm')}</div>
-        <label class="fld"><span>Account</span><select class="inp" name="acct"><option value="">Personal</option>${cfg.props.filter(p => p.status === 'active' || p.id === t.acct).map(p => `<option value="${esc(p.id)}" ${p.id === t.acct ? 'selected' : ''}>${esc(p.name || p.firm || 'Account')}</option>`).join('')}</select></label>
+      ${sec('account', `<label class="fld"><span>Account</span><select class="inp" name="acct">${acctOptions(t.test === 'back' ? demoOf(t).id : t.acct)}</select></label>
         ${cfg.props.length ? '' : '<p class="hint">Add prop accounts on the Prop desk to track evaluations and payouts here.</p>'}`)}
     </div><aside class="fp-side"><div class="td" id="tdc"></div></aside></div></div>
     <div class="fp-save"><button type="button" class="btn" id="cx2">Cancel</button><button class="btn ac" type="submit">Save trade</button></div></form>`;
@@ -175,6 +177,8 @@ function mountForm(L, body, t, imgs, done) {
   body.scrollTop = 0;
   L.guard = () => !dirty || confirm('Discard your changes to this trade?');
 
+  // The $ at risk when neither a stop with contracts nor a risk $ says so: your default, or your usual % of the account it's on.
+  const defRisk = o => (o.test !== 'back' && cfg.riskUsd) || (sizeOf(o) ? +((sizeOf(o) * (cfg.riskPct || 1)) / 100).toFixed(2) : null);
   const yn = k => { const v = segVal(f, 'x-' + k); return v === 'yes' ? true : v === 'no' ? false : null; };
   const read = () => {
     const fd = new FormData(f), o = { ...t };
@@ -188,10 +192,9 @@ function mountForm(L, body, t, imgs, done) {
     o.emotions = [...new Set([...chipVals(f, 'emotions'), ...chipVals(f, 'hurt')])];
     o.exec = Object.fromEntries(EXEC.map(([k]) => [k, yn(k)]));
     o.rules = $('[data-tog="rules"]', f).classList.contains('on');
-    o.test = segVal(f, 'test') === 'back' ? 'back' : 'live';
-    o.acct = String(fd.get('acct') || '');
+    Object.assign(o, inAcct(String(fd.get('acct') || '')));
     // No stop and no risk $: use the default risk, as imports do, or the trade has no R and drops out of every stat
-    if (o.risk == null && riskOf(o) == null) o.risk = cfg.riskUsd || (cfg.account ? +((cfg.account * (cfg.riskPct || 1)) / 100).toFixed(2) : null);
+    if (o.risk == null && riskOf(o) == null) o.risk = defRisk(o);
     return o;
   };
   // The sticky summary card beside the form.
@@ -199,7 +202,7 @@ function mountForm(L, body, t, imgs, done) {
     const d = dirOf(o), r = rOf(o), v = uv(o), u = usdOf(o);
     const rows = [['Setup', esc(o.setup || '—')], ['Grade', esc(o.grade || '—')], ['Model', `${o.model.length}/${model.length}`],
       ['Rules', o.rules ? '<span class="up">kept</span>' : '<span class="dn">broken</span>'], ['Charts', imgs.length || '—'],
-      ['Type', o.test === 'back' ? '<span style="color:var(--amber)">Backtest</span>' : 'Live']];
+      ['Account', o.test === 'back' ? `<span style="color:var(--amber)">${esc(acctName(o))}</span>` : esc(acctName(o) || 'Personal')]];
     return `<div class="td-box"><small>${esc(o.date ? dateLabel(o.date) : '—')}${o.time ? ' · ' + esc(o.time) : ''}${o.session ? ' · ' + esc(o.session) : ''}</small>
         <div class="td-sym"><b>${esc(o.instrument || '—')}</b>${d ? `<span class="pill c" style="--c:${d > 0 ? 'var(--green)' : 'var(--red)'}">${d > 0 ? 'Long' : 'Short'}</span>` : ''}</div></div>
       <div class="td-box"><small>Result</small><div class="td-res"><b class="${tone(v ?? r)}">${v != null ? fu(v) : r != null ? fR(r) : '—'}</b><span class="mono t3" style="font-size:12px">${cfg.unit === 'R' ? (u == null ? '' : f$(u)) : r == null ? '' : fR(r)}</span></div></div>
@@ -208,13 +211,15 @@ function mountForm(L, body, t, imgs, done) {
   };
   const calc = () => {
     const o = read(), sp = stopPts(o), risk = riskOf(o), r = rOf(o), u = usdOf(o), rr = plannedRR(o), d = dirOf(o);
-    const rp = cfg.account && risk ? risk / cfg.account : null, budget = cfg.account ? (cfg.account * (cfg.riskPct || 1)) / 100 : cfg.riskUsd;
+    const bal = sizeOf(o), rp = bal && risk ? risk / bal : null, budget = bal ? (bal * (cfg.riskPct || 1)) / 100 : cfg.riskUsd;
     const size = sizeFor(budget, sp, o.pv);
+    $('#fh', f).textContent = `${t.updated ? 'Edit' : 'Log a'} ${o.test === 'back' ? 'backtest ' : ''}trade`;
+    f.risk.placeholder = defRisk(o) ?? '—';
     $('#calc', f).innerHTML = [
       ['Direction', d ? `<span class="${d > 0 ? 'up' : 'dn'}">${d > 0 ? 'LONG' : 'SHORT'}</span>` : '—'], ['Stop', sp ? fN(sp) + ' pts' : '—'],
       ['Risk', risk ? f$(risk, false) : '—'], ['Risk %', rp == null ? '—' : `<span class="${rp > (cfg.maxRiskPct || 2) / 100 ? 'dn' : ''}">${pct(rp, 2)}</span>`],
       ['Planned', rr == null ? '—' : `<span class="${rr < 0 ? 'dn' : ''}">1:${fN(rr, 1)}</span>`], ['Result', `<span class="${tone(r)}">${r == null ? '—' : fR(r)}</span>`],
-      ['P&L', `<span class="${tone(u)}">${f$(u)}</span>`], [`Size @${cfg.account ? (cfg.riskPct || 1) + '%' : 'risk $'}`, size == null ? '—' : `${size} ct`],
+      ['P&L', `<span class="${tone(u)}">${f$(u)}</span>`], [`Size @${bal ? (cfg.riskPct || 1) + '%' : 'risk $'}`, size == null ? '—' : `${size} ct`],
     ].map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
     const w = [];
     if (rp != null && rp > (cfg.maxRiskPct || 2) / 100) w.push(['', `This trade risks ${pct(rp, 1)} of your account, above your ${cfg.maxRiskPct || 2}% max.`]);

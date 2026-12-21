@@ -1,8 +1,8 @@
 // My trades: a list with your own columns, days, months and highlights. Live / backtest / account filters, bulk edits and CSV import.
 import { stats, rOf, usdOf, dirOf, stopPts, outcome, SESSIONS, minutesBetween, parseCSV, sessionAt, chrono, ymd, money, localFrom } from './core.js';
-import { S, cfg, saveCfg, saveTrades, deleteTrades, exportCSV, instruments } from './db.js';
+import { S, cfg, saveCfg, saveTrades, deleteTrades, exportCSV, instruments, demoOf, sizeOf, acctName, inAcct } from './db.js';
 import { $, $$, esc, fR, f$, fN, fP, fu, uv, pct, tone, icon, dateLabel, seg, segVal, chips, chipVals, tog, sheet, closeLayer, toast, num, uid, spark } from './ui.js';
-import { tradeItem } from './parts.js';
+import { tradeItem, acctOptions } from './parts.js';
 
 const F = { q: '', res: 'All', session: '', setup: '', mistake: '', month: '', broken: false, test: 'live', acct: '', sort: 'date', dir: -1, limit: 100, days: 30 };
 const VIEWS = [['list', 'List', 'list'], ['days', 'Days', 'calendar'], ['months', 'Months', 'grid'], ['hl', 'Highlights', 'star']];
@@ -10,7 +10,12 @@ let view = localStorage.getItem('tr-view') || 'list', sel = null, root = null;
 const segT = (...a) => seg(...a).replace('data-seg=', 'data-toggle data-seg=');
 const sum = a => a.reduce((x, y) => x + y, 0);
 const tot = ts => sum(ts.map(uv).filter(v => v != null));
-const acctName = id => cfg.props.find(p => p.id === id)?.name || '';
+const acctId = t => (t.test === 'back' ? demoOf(t).id : t.acct || '-');
+// Accounts to filter by, matching the Live / Backtest / All switch.
+const acctFilter = () => {
+  const xs = [...(F.test !== 'back' && cfg.props.length ? [['-', 'Personal'], ...cfg.props.map(p => [p.id, p.name])] : []), ...(F.test !== 'live' && cfg.demos.length > 1 ? cfg.demos.map(d => [d.id, d.name]) : [])];
+  return xs.length ? `<select class="inp sm" id="tacct" aria-label="Account" style="width:auto"><option value="">All accounts</option>${xs.map(([k, l]) => `<option value="${esc(k)}" ${F.acct === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : '';
+};
 const ck = on => `<span class="cbx">${on ? icon('check', 11, 3) : ''}</span>`;
 const SEP = '<span style="width:1px;background:var(--b2);margin:4px;flex:none"></span>';
 
@@ -30,12 +35,12 @@ const COLS = {
   held: ['Held', t => { const m = minutesBetween(t.time, t.timeOut); return m == null ? '' : m + 'm'; }, 'm r t3'],
   r: ['R', t => { const r = rOf(t); return `<span class="${tone(r)}">${r == null ? 'open' : fR(r)}</span>`; }, 'm r', 'r'],
   usd: ['P&amp;L', t => `<span class="${tone(usdOf(t))}">${f$(usdOf(t))}</span>`, 'm r', 'usd'],
-  pct: ['% of acct', t => { const u = usdOf(t); return u != null && cfg.account ? `<span class="${tone(u)}">${fP((u / cfg.account) * 100)}</span>` : '—'; }, 'm r', 'usd'],
+  pct: ['% of acct', t => { const u = usdOf(t), size = sizeOf(t); return u != null && size ? `<span class="${tone(u)}">${fP((u / size) * 100)}</span>` : '—'; }, 'm r', 'usd'],
   conf: ['Confidence', t => t.conf || '', 'm r t2'],
   model: ['Model', t => (t.model || []).length || '', 'm r t2'],
   feel: ['Feelings', t => esc((t.emotions || []).join(', ')), 'setup t2'],
   mistakes: ['Mistakes', t => esc((t.mistakes || []).join(', ')), 'setup t2'],
-  acct: ['Account', t => esc(acctName(t.acct)), 't2'],
+  acct: ['Account', t => esc(acctName(t)), 't2'],
   rules: ['Rules', t => (t.rules === false ? `<span class="dn" data-tip="${esc((t.mistakes || []).join(', ') || 'Rule broken')}">✕</span>` : '<span class="up">✓</span>')],
   img: ['Charts', t => (t.imgIds?.length ? icon('image', 14) : ''), 't3'],
 };
@@ -44,14 +49,14 @@ function filtered() {
   const q = F.q.toLowerCase();
   const ts = S.trades.filter(t => {
     if (F.test !== 'all' && (t.test === 'back') !== (F.test === 'back')) return false;
-    if (F.acct && (F.acct === '-' ? !!t.acct : t.acct !== F.acct)) return false;
+    if (F.acct && acctId(t) !== F.acct) return false;
     if (F.month && !t.date.startsWith(F.month)) return false;
     if (F.setup && (t.setup || '—') !== F.setup) return false; // '—' is how group() names "none"
     if (F.session && (t.session || '—') !== F.session) return false;
     if (F.mistake && !(t.mistakes || []).includes(F.mistake)) return false;
     if (F.broken && t.rules !== false) return false;
     if (F.res !== 'All' && { Wins: 'win', Losses: 'loss', BE: 'be', Open: 'open' }[F.res] !== outcome(rOf(t))) return false;
-    if (q && ![t.setup, t.instrument, t.session, t.notes, t.why, t.date, t.grade, acctName(t.acct), ...(t.mistakes || []), ...(t.model || []), ...(t.emotions || [])].join(' ').toLowerCase().includes(q)) return false;
+    if (q && ![t.setup, t.instrument, t.session, t.notes, t.why, t.date, t.grade, acctName(t), ...(t.mistakes || []), ...(t.model || []), ...(t.emotions || [])].join(' ').toLowerCase().includes(q)) return false;
     return true;
   });
   const key = { date: t => t.date + (t.time || ''), r: t => rOf(t) ?? -1e9, usd: t => usdOf(t) ?? -1e9, setup: t => (t.setup || '').toLowerCase() }[F.sort];
@@ -150,9 +155,9 @@ function hlView(ts) {
 
 // =================== page ===================
 function frame() {
-  const setups = [...new Set(S.trades.map(t => t.setup).filter(Boolean))], nb = S.trades.filter(t => t.test === 'back').length;
+  const setups = [...new Set(S.trades.map(t => t.setup).filter(Boolean))], live = S.trades.filter(t => t.test !== 'back'), nb = S.trades.length - live.length;
   root.innerHTML = `<div class="pg">
-    <header class="ph"><div><h1>My trades</h1><p>${S.trades.length - nb} live${nb ? ` · ${nb} backtest` : ''}${S.trades.length ? ' · since ' + dateLabel(S.trades.at(-1).date, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</p></div>
+    <header class="ph"><div><h1>My trades</h1><p>${live.length} live${nb ? ` · ${nb} backtest` : ''}${live.length ? ' · since ' + dateLabel(live.at(-1).date, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</p></div>
       <div class="ph-r"><button class="btn only-d" data-act="import">${icon('upload', 15)} Import</button><button class="btn only-d" data-csv>${icon('download', 15)} CSV</button>
         <button class="btn ac" data-act="new-trade">${icon('plus', 15)} Log trade</button></div></header>
     <div class="fbar">
@@ -160,7 +165,7 @@ function frame() {
         <div class="search" style="flex:1;min-width:200px">${icon('search', 16)}<input class="inp" id="tq" type="search" placeholder="Search setup, notes, mistakes, feelings, date…" value="${esc(F.q)}" aria-label="Search trades"></div>
         <div class="seg sm" data-seg="tview" role="radiogroup" style="flex:none">${VIEWS.map(([k, l, ic]) => `<button type="button" role="radio" aria-checked="${k === view}" class="${k === view ? 'on' : ''}" data-v="${k}" aria-label="${l}">${icon(ic, 14)}<span class="only-d">&nbsp;${l}</span></button>`).join('')}</div>
         <div style="flex:none">${seg('ttest', [['live', 'Live'], ['back', 'Backtest'], ['all', 'All']], F.test, 'sm')}</div>
-        ${cfg.props.length ? `<select class="inp sm" id="tacct" aria-label="Account" style="width:auto;flex:none"><option value="">All accounts</option><option value="-" ${F.acct === '-' ? 'selected' : ''}>Personal</option>${cfg.props.map(p => `<option value="${esc(p.id)}" ${F.acct === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}
+        <div style="flex:none" id="tacw">${acctFilter()}</div>
       </div>
       <div class="chips scroll" id="trf">
         ${['All', 'Wins', 'Losses', 'BE', 'Open'].map(x => `<button class="chip" data-res="${x}">${x}</button>`).join('')}${SEP}
@@ -208,7 +213,7 @@ function onInput(e) {
   if (el.id === 'tq') { F.q = el.value.trim(); F.limit = 100; return paint(); }
   if (el.id === 'tacct') { F.acct = el.value; return paint(); }
   if (g?.dataset.seg === 'tview') return setView(segVal(root, 'tview'));
-  if (g?.dataset.seg === 'ttest') { F.test = segVal(root, 'ttest') || 'live'; F.limit = 100; return paint(); }
+  if (g?.dataset.seg === 'ttest') { F.test = segVal(root, 'ttest') || 'live'; F.acct = ''; F.limit = 100; $('#tacw', root).innerHTML = acctFilter(); return paint(); }
 }
 
 async function onClick(e) {
@@ -259,19 +264,17 @@ function bulkEdit(ids) {
       <div class="fld"><span>Grade</span>${segT('bg', ['A+', 'A', 'B', 'C'], '', 'sm')}</div>
       <div class="fld"><span>Session</span>${segT('bses', SESSIONS, '', 'sm')}</div>
       <div class="fld"><span>Rules</span>${segT('br', [['kept', 'Followed'], ['broken', 'Broken']], '', 'sm')}</div>
-      <div class="fld"><span>Type</span>${segT('bt', [['live', 'Live'], ['back', 'Backtest']], '', 'sm')}</div>
-      ${cfg.props.length ? `<label class="fld"><span>Account</span><select class="inp" id="bac"><option value="~">Keep as is</option><option value="">Personal</option>${cfg.props.filter(p => p.status !== 'archived').map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+      <label class="fld"><span>Account</span><select class="inp" id="bac"><option value="~">Keep as is</option>${acctOptions('~', cfg.props.filter(p => p.status !== 'archived'))}</select></label>
       <div class="fld"><span>Add mistakes</span>${chips('bm', cfg.mistakes, [], 'var(--red)')}</div></div>`, { cls: 'narrow' });
   let busy = false; // a double click would save twice and close two layers
   $('#ba', body).onclick = async () => {
     if (busy) return;
-    const p = {}, setup = $('#bs', body).value.trim(), add = chipVals(body, 'bm'), ac = $('#bac', body)?.value ?? '~';
+    const p = {}, setup = $('#bs', body).value.trim(), add = chipVals(body, 'bm'), ac = $('#bac', body).value;
     if (setup) p.setup = setup.slice(0, 80);
     if (segVal(body, 'bg')) p.grade = segVal(body, 'bg');
     if (segVal(body, 'bses')) p.session = segVal(body, 'bses');
     if (segVal(body, 'br')) p.rules = segVal(body, 'br') === 'kept';
-    if (segVal(body, 'bt')) p.test = segVal(body, 'bt');
-    if (ac !== '~') p.acct = ac;
+    if (ac !== '~') Object.assign(p, inAcct(ac));
     if (!Object.keys(p).length && !add.length) return closeLayer();
     const before = S.trades.filter(t => ids.includes(t.id)).map(t => structuredClone(t));
     const list = before.map(t => ({ ...structuredClone(t), ...p, ...(add.length ? { mistakes: [...new Set([...(t.mistakes || []), ...add])], rules: p.rules ?? false } : {}) }));
@@ -353,9 +356,10 @@ function legs(rows) {
     return [long ? r[bt] : r[st], long ? r[st] : r[bt], long ? 'Long' : 'Short', long ? r[bp] : r[sp], long ? r[sp] : r[bp], ...r];
   })];
 }
-const dupKey = t => [t.date, t.time, t.instrument, t.entry, t.exit].join('|');
+// Each backtesting account is its own book: the same trade may sit in two of them, or live too.
+const dupKey = t => [t.test === 'back' ? demoOf(t).id : '', t.date, t.time, t.instrument, t.entry, t.exit].join('|');
 
-export function importCSV() {
+export function importCSV(acct = '') {
   const inp = Object.assign(document.createElement('input'), { type: 'file', accept: '.csv,text/csv,text/plain' });
   inp.onchange = async () => {
     const file = inp.files[0];
@@ -364,12 +368,12 @@ export function importCSV() {
     let rows;
     try { rows = legs(parseCSV(await file.text())); } catch { return toast('Could not read that file', { err: true }); }
     if (rows.length < 2) return toast('No rows found in that file', { err: true });
-    mapSheet(rows);
+    mapSheet(rows, acct);
   };
   inp.click();
 }
 
-function mapSheet(rows) {
+function mapSheet(rows, acct) {
   const head = rows[0], data = rows.slice(1, 5001), H = head.map(norm), total = rows.length - 1;
   const guess = k => {
     for (const a of FIELDS.find(f => f[0] === k)[2]) {
@@ -387,7 +391,7 @@ function mapSheet(rows) {
     if (m && +m[1] > 12) { dmy = 'dmy'; break; }
     if (m && +m[2] > 12) break;
   }
-  const defRisk = cfg.riskUsd || (cfg.account ? (cfg.account * (cfg.riskPct || 1)) / 100 : '');
+  const to = inAcct(acct), bal = sizeOf(to), defRisk = (to.test === 'live' && cfg.riskUsd) || (bal ? (bal * (cfg.riskPct || 1)) / 100 : '');
   const { body } = sheet(`<div class="sheet-h"><button class="btn sm" data-close>Cancel</button><b>Import trades</b><button class="btn sm ac" id="imp">Import</button></div>
     <div class="sheet-b">
       <p class="hint" style="margin:0 0 14px">${total > data.length ? `<b style="color:var(--amber)">${total} rows found; the first ${data.length} are read, so split the file to bring in the rest.</b>` : `${total} rows found.`}
@@ -400,8 +404,7 @@ function mapSheet(rows) {
         <label class="fld"><span>Fees % per side, for rows without a fee</span><input class="inp num" id="ifee" inputmode="decimal" value="${esc(cfg.feePct ?? '')}" placeholder="e.g. 0.0025 of the trade’s size, in and out"></label>
         <div class="row2"><label class="fld"><span>Instrument if the file has none</span><select class="inp" id="idef">${instruments().map(x => `<option>${esc(x)}</option>`).join('')}</select></label>
           <label class="fld"><span>Risk $ per trade without a stop</span><input class="inp num" id="irisk" inputmode="decimal" value="${defRisk}" placeholder="needed for R"></label></div>
-        <div class="row2"><div class="fld"><span>Type</span>${seg('itest', [['live', 'Live'], ['back', 'Backtest']], 'live', 'sm')}</div>
-          ${cfg.props.length ? `<label class="fld"><span>Account</span><select class="inp" id="iacct"><option value="">Personal</option>${cfg.props.filter(p => p.status === 'active').map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>` : ''}</div>
+        <label class="fld"><span>Import into</span><select class="inp" id="iacct">${acctOptions(acct)}</select></label>
         <div class="tog-r"><span>Skip trades already in the journal</span>${tog('idup', true)}</div></div>
       <div class="f-sec"><div class="lbl">Preview</div><div id="ipv"></div></div></div>`, { cls: 'narrow' });
 
@@ -409,7 +412,7 @@ function mapSheet(rows) {
     const m = Object.fromEntries($$('[data-f]', body).map(s => [s.dataset.f, +s.value]));
     const dm = segVal(body, 'dmy') === 'dmy', def = $('#idef', body).value, risk = num($('#irisk', body).value), tz = $('#itz', body).value;
     const net = m.pnl >= 0 && /^net/.test(H[m.pnl]), feeR = num($('#ifee', body).value); // a net P&L column has the fees taken off already
-    const test = segVal(body, 'itest') === 'back' ? 'back' : 'live', acct = $('#iacct', body)?.value || '';
+    const book = inAcct($('#iacct', body).value);
     const keys = instruments().sort((a, b) => b.length - a.length), out = [];
     let bad = 0;
     for (const r of data) {
@@ -422,7 +425,7 @@ function mapSheet(rows) {
       const sym = g('instrument').toUpperCase().slice(0, 20), inst = sym ? keys.find(k => sym.startsWith(k.toUpperCase())) || sym : def;
       const t = { id: uid(), date, time, timeOut, instrument: inst, session: sessionAt(date, time), setup: g('setup').slice(0, 80), grade: '', bias: '',
         entry: money(g('entry')), stop: money(g('stop')), target: money(g('target')), exit: money(g('exit')), contracts: money(g('contracts')), pv: cfg.pv[inst] ?? null,
-        fees: null, risk: null, pnl: null, rules: true, model: [], mistakes: [], emotions: [], notes: g('notes').slice(0, 5000), imgIds: [], test, acct, exec: {}, why: '', htf: '', ltf: '' };
+        fees: null, risk: null, pnl: null, rules: true, model: [], mistakes: [], emotions: [], notes: g('notes').slice(0, 5000), imgIds: [], ...book, exec: {}, why: '', htf: '', ltf: '' };
       if (t.contracts != null) t.contracts = Math.abs(t.contracts);
       // Buy, B, BOT, Long / Sell, S, SLD, Short; an order type such as Limit or Stop says nothing about direction
       const fees = money(g('fees')), pnl = money(g('pnl')), sd = g('side'), side = /^(b(uy|ot|ought)?|l(ong)?)\b/i.test(sd) ? 1 : /^s(ell|old|ld|hort)?\b/i.test(sd) ? -1 : 0;
@@ -462,8 +465,8 @@ function mapSheet(rows) {
 export default {
   render(el, params) {
     root = el; sel = null;
-    if (['setup', 'mistake', 'session', 'month'].some(k => params[k] !== undefined)) {
-      Object.assign(F, { setup: params.setup || '', mistake: params.mistake || '', session: params.session || '', month: /^\d{4}-\d\d$/.test(params.month || '') ? params.month : '', res: 'All', broken: false, q: '', limit: 100, days: 30 });
+    if (['setup', 'mistake', 'session', 'month', 'acct'].some(k => params[k] !== undefined)) { // links come from live stats, or from a backtesting account (acct)
+      Object.assign(F, { test: params.acct ? 'back' : 'live', acct: cfg.demos.length > 1 && params.acct || '', setup: params.setup || '', mistake: params.mistake || '', session: params.session || '', month: /^\d{4}-\d\d$/.test(params.month || '') ? params.month : '', res: 'All', broken: false, q: '', limit: 100, days: 30 });
       view = F.month ? 'days' : 'list';
     }
     frame(); paint();

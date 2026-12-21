@@ -165,7 +165,7 @@ function liveVs() {
   const gap = sl.closed >= 10 && sb.closed >= 10 && sl.win != null && sb.win != null ? Math.round((sl.win - sb.win) * 100) : null;
   return `<div class="card">${head('var(--amber)', 'Live vs backtest', 'Is your execution matching your research?')}
     <div class="vs">${col('Live', L, sl)}${col('Backtest', B, sb)}</div>
-    <p class="hint" style="margin-top:12px">${gap == null ? 'Log 10+ live and 10+ backtest trades (mark them as backtest in the trade form) to compare.' : gap < -5 ? `Live wins ${-gap} points less often than your backtests. That gap is execution: entries, patience, management.` : gap > 5 ? `Live is beating your backtests by ${gap} points. Keep doing what you do.` : 'Live and backtest are in line. Your edge is transferring.'}</p></div>`;
+    <p class="hint" style="margin-top:12px">${gap == null ? 'Log 10+ live trades, and 10+ on the Backtest page, to compare.' : gap < -5 ? `Live wins ${-gap} points less often than your backtests. That gap is execution: entries, patience, management.` : gap > 5 ? `Live is beating your backtests by ${gap} points. Keep doing what you do.` : 'Live and backtest are in line. Your edge is transferring.'}</p></div>`;
 }
 const recent = () => `<div class="card">${head('var(--pink)', 'Recent trades', '', more('trades', 'All trades'))}${live().slice(0, 6).map(t => tradeItem(t)).join('') || '<p class="empty">No trades yet. Press N to log one.</p>'}</div>`;
 
