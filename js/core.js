@@ -441,6 +441,22 @@ export function passOdds(days, { target, dd, daily = 0, trailing = true, maxDays
   return { pass: pass / sims, fail: fail / sims, days: pass ? toPass / pass : null };
 }
 
+// ---------- what the next n trades could look like: your own results, drawn again at random ----------
+export function forecast(vals, { n = 50, sims = 2000, rnd = Math.random } = {}) {
+  const at = [...Array(n + 1)].map(() => new Float64Array(sims)), dips = new Float64Array(sims), runs = new Float64Array(sims);
+  for (let s = 0; s < sims; s++) {
+    let sum = 0, peak = 0, run = 0;
+    for (let i = 1; i <= n; i++) {
+      const v = vals[Math.floor(rnd() * vals.length)];
+      at[i][s] = sum += v; peak = Math.max(peak, sum); dips[s] = Math.max(dips[s], peak - sum);
+      runs[s] = Math.max(runs[s], run = v < 0 ? run + 1 : 0);
+    }
+  }
+  const up = at[n].filter(v => v > 1e-9).length / sims, q = (a, p) => a[Math.min(sims - 1, Math.floor(p * sims))];
+  for (const a of [...at, dips, runs]) a.sort();
+  return { bands: at.map(a => [0.1, 0.25, 0.5, 0.75, 0.9].map(p => q(a, p))), up, dip: q(dips, 0.5), dip90: q(dips, 0.9), run: q(runs, 0.5), run90: q(runs, 0.9) };
+}
+
 // ---------- CSV ----------
 export function parseCSV(text) {
   text = String(text).replace(/^﻿/, '');

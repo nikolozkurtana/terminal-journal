@@ -1,5 +1,5 @@
 // Analytics: overview, edge, mind, breakdowns, report. Results follow the R / $ / % switch; win rate, profit factor and the edge score stay in R.
-import { stats, statsU, group, histogram, rOf, riskOf, plannedRR, minutesBetween, parseYmd, addDays, mondayOf, dayTotals, dirOf, isClosed, chrono, edgeScore, habits, readiness, readyWord, sessionAt, SESSIONS } from './core.js';
+import { stats, statsU, group, histogram, rOf, riskOf, plannedRR, minutesBetween, parseYmd, addDays, mondayOf, dayTotals, forecast, dirOf, isClosed, chrono, edgeScore, habits, readiness, readyWord, sessionAt, SESSIONS } from './core.js';
 import { S, cfg, download, saveCfg, demoTrades } from './db.js';
 import { $, esc, fR, fN, pct, plural, tone, icon, kpi, hbars, mountCurve, seg, segVal, today, nowHM, dateLabel, MOODS, initials, uv, fu, gauge, toast, sheet, tog } from './ui.js';
 import { weekly, tradeItem, gmt } from './parts.js';
@@ -147,7 +147,25 @@ function edge(ts) {
       <tbody>${slots.map(x => `<tr><td>${esc(x.k)}</td><td>${x.n}</td><td>${pct(x.s.win)}</td><td class="${tone(x.u.avg)}">${fu(x.u.avg)}</td><td class="${tone(x.u.tot)}">${fu(x.u.tot)}</td></tr>`).join('')}</tbody></table></div>
       <div class="warn ${say[0]}">${icon(say[0] === 'ok' ? 'check' : 'alert', 16)}<span>${say[1]}</span></div>`)
     + card('Best and worst windows', 'Session and weekday, 3+ trades', 'var(--violet)', `<div class="lbl" style="margin-bottom:6px">Best</div>${hbars(sl.filter(r => r.val > 0).slice(0, 4), { c: 'var(--green)', empty: 'No winning window with 3+ trades yet.' })}
-      <div class="lbl" style="margin:14px 0 6px">Worst</div>${hbars(sl.filter(r => r.val < 0).slice(-4).reverse(), { c: 'var(--red)', empty: 'No losing window with 3+ trades. Nice.' })}`))}`;
+      <div class="lbl" style="margin:14px 0 6px">Worst</div>${hbars(sl.filter(r => r.val < 0).slice(-4).reverse(), { c: 'var(--red)', empty: 'No losing window with 3+ trades. Nice.' })}`))}
+  ${ahead(closed)}`;
+}
+
+// ---------- the next 50 trades ----------
+function ahead(closed) {
+  const vals = statsU(closed, uv).pts.map(p => p.v), N = 50, sub = `Your own ${vals.length} results, drawn again at random 2,000 times`;
+  if (vals.length < 20) return row('', card(`Your next ${N} trades`, 'What to expect if you keep trading like this', 'var(--ac)', `<p class="empty">Shows up after 20 closed trades (${vals.length} so far).</p>`));
+  let s = vals.length; const f = forecast(vals, { n: N, rnd: () => (s = (s * 16807) % 2147483647) / 2147483647 }); // the same trades always draw the same picture
+  const end = f.bands[N], hi = Math.max(0, ...f.bands.map(b => b[4])), lo = Math.min(0, ...f.bands.map(b => b[0])), y = v => ((hi - v) / (hi - lo || 1)) * 100, x = i => (i / N) * 100;
+  const line = k => f.bands.map((b, i) => `${x(i).toFixed(2)},${y(b[k]).toFixed(2)}`), band = (a, b) => `M${line(b).join('L')}L${line(a).reverse().join('L')}Z`;
+  const raw = (hi - lo) / 5, p = 10 ** Math.floor(Math.log10(raw || 1)), step = [1, 2, 5, 10].map(m => m * p).find(v => v >= raw), ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(v);
+  const fact = (k, v, note, cls = '') => `<div><small>${k}</small><b class="${cls}">${v}</b><span>${note}</span></div>`;
+  return row('', card(`Your next ${N} trades`, sub, 'var(--ac)', `<div class="fc"><div class="fc-c"><div class="fc-y">${ticks.map(v => `<span style="top:${y(v)}%">${fu(v, step < 1 ? 1 : 0)}</span>`).join('')}</div>
+      <div class="fc-p">${ticks.map(v => `<u class="${Math.abs(v) < 1e-9 ? 'z' : ''}" style="top:${y(v)}%"></u>`).join('')}<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="o" d="${band(0, 4)}"/><path class="i" d="${band(1, 3)}"/><path class="m" d="M${line(2).join('L')}"/></svg></div>
+      <div class="fc-x">${[0, 10, 20, 30, 40, N].map(i => `<span style="left:${x(i)}%">${i || 'now'}</span>`).join('')}</div></div>
+    <div class="fc-f">${fact('Middle outcome', fu(end[2]), `8 in 10 land between ${fu(end[0], 0)} and ${fu(end[4], 0)}`, tone(end[2]))}${fact('Ends in profit', f.up > 0.99 ? '99%+' : pct(f.up), `of the ${N}-trade runs`)}
+      ${fact('Normal dip on the way', fu(-f.dip), `1 in 10 go through ${fu(-f.dip90)}`)}${fact('Normal losing run', `${f.run} ${f.run === 1 ? 'loss' : 'losses'}`, `1 in 10 see ${f.run90} or more in a row`)}</div></div>
+    <p class="hint" style="margin-top:14px">A dip up to <b>${fu(-f.dip90)}</b> or <b>${f.run90} losses</b> in a row is still ordinary for these results. Past that, bad luck is still possible (1 run in 10), but stop and review first. It assumes the next trades behave like these${vals.length < 50 ? `, and ${vals.length} is a small sample` : ''}.</p>`));
 }
 
 // ---------- mind ----------

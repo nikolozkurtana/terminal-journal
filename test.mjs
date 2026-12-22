@@ -171,4 +171,7 @@ assert.deepStrictEqual(J.findings(mix.slice(0, 5), [['session', t => t.session]]
 // Year view: totals per day and the longest run of green days, whatever order the trades come in
 const dpt = (date, v) => ({ t: { date }, v }), dt = J.dayTotals([dpt('2025-03-05', 2), dpt('2025-03-03', 1), dpt('2025-03-03', -0.5), dpt('2025-03-06', -1), dpt('2025-03-07', 1), dpt('2025-03-04', 1)]);
 assert.deepStrictEqual([dt.days['2025-03-03'], dt.run], [{ v: 0.5, n: 2 }, 3]);
+// The next n trades: a sure winner only climbs; win, loss, win, loss dips by one and ends flat
+const fw = J.forecast([1], { n: 4, sims: 3 }); assert.deepStrictEqual([fw.bands.length, fw.bands[4], fw.up, fw.dip90, fw.run90], [5, [4, 4, 4, 4, 4], 1, 0, 0]);
+let fi = 0; const fz = J.forecast([1, -1], { n: 4, sims: 3, rnd: () => (fi++ % 2) / 2 }); assert.deepStrictEqual([fz.bands[4][2], fz.bands[1][0], fz.up, fz.dip, fz.run], [0, 1, 0, 1, 1]);
 console.log('all tests passed');
