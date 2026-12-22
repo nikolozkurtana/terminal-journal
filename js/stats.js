@@ -1,7 +1,7 @@
 // Analytics: overview, edge, mind, breakdowns, report. Results follow the R / $ / % switch; win rate, profit factor and the edge score stay in R.
 import { stats, statsU, group, histogram, rOf, riskOf, plannedRR, minutesBetween, parseYmd, addDays, mondayOf, dayTotals, forecast, dirOf, isClosed, chrono, edgeScore, habits, readiness, readyWord, sessionAt, SESSIONS } from './core.js';
 import { S, cfg, download, saveCfg, demoTrades } from './db.js';
-import { $, esc, fR, fN, pct, plural, tone, icon, kpi, hbars, mountCurve, seg, segVal, today, nowHM, dateLabel, MOODS, initials, uv, fu, gauge, toast, sheet, tog, axis } from './ui.js';
+import { $, esc, fR, fN, pct, plural, tone, icon, kpi, hbars, mountCurve, seg, segVal, today, nowHM, dateLabel, MOODS, initials, uv, fu, gauge, toast, sheet, tog, axis, centerOn } from './ui.js';
 import { weekly, tradeItem, gmt } from './parts.js';
 import { aiKey, setAiKey, askJSON } from './ai.js';
 import { patternCard, patternLines, setupsView } from './insight.js';
@@ -392,6 +392,7 @@ function paint(anim) {
       ${demo() ? '' : `<div style="width:min(100%,330px)">${seg('range', [['all', 'All time'], ['90', '90D'], ['30', '30D'], ['7', '7D']], range, 'sm')}</div>`}
       ${insts.length > 1 ? `<div style="width:min(100%,320px)">${seg('inst', [['', 'All'], ...insts.map(i => [i, esc(i)])], inst, 'sm')}</div>` : ''}
     </div><div id="sb"></div></div>`;
+  centerOn($('.tabs', root));
   draw(anim);
   if (!anim) scrollTo(0, y);
 }

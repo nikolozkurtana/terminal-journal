@@ -258,7 +258,7 @@ textarea.inp{height:auto;min-height:92px;padding:11px 12px;line-height:1.5;resiz
 select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--t3) 50%),linear-gradient(135deg,var(--t3) 50%,transparent 50%);background-position:calc(100% - 17px) 18px,calc(100% - 12px) 18px;background-size:5px 5px;background-repeat:no-repeat;padding-right:30px}
 select.inp.sm{padding-right:26px;background-position:calc(100% - 14px) 50%,calc(100% - 9px) 50%;max-width:220px;text-overflow:ellipsis}.map-cols select.inp.sm{max-width:none}
 .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
-.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}@media(max-width:480px){.row3{grid-template-columns:repeat(2,minmax(0,1fr))}.row3>:first-child{grid-column:1/-1}}
 .row4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media(min-width:560px){.row4{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .search{position:relative}
@@ -535,7 +535,7 @@ kbd{font:10.5px var(--mono);color:var(--t3);border:1px solid var(--b2);border-ra
 .drop:hover,.drop.over{border-color:var(--ac);background:var(--acs);color:var(--tx)}
 .drop b{display:block;color:var(--tx);font-size:13.5px;margin:8px 0 2px}
 .fp-save{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:5;display:flex;gap:8px}
-.fp-save .btn{height:48px;font-size:15px;flex:1;border-radius:16px}
+.fp-save .btn{height:48px;font-size:15px;flex:1;border-radius:16px}.fp-save::before{content:"";position:absolute;inset:-28px -12px -40px;background:linear-gradient(transparent,var(--bg) 42%);z-index:-1;pointer-events:none}
 @media(min-width:1024px){.fp-save{display:none}}
 
 /* ============ journal ============ */
@@ -903,7 +903,8 @@ input[type=range]:hover::-webkit-slider-thumb{box-shadow:0 0 0 7px color-mix(in 
 .m-side button{width:40px;height:40px;border-radius:50%;border:1px solid var(--b2);background:rgba(18,18,22,.7);backdrop-filter:blur(12px);display:grid;place-items:center;color:var(--tx);transition:background .2s}
 .m-side button:hover{background:rgba(40,40,46,.85)}
 .m-side .m-h{display:none}
-@media(max-width:560px){.m-home{display:none}.m-side .m-h{display:grid}.m-bar{left:16px;top:calc(54px + env(safe-area-inset-top));transform:none}}
+@media(max-width:560px){.m-home{display:none}.m-side .m-h{display:grid}.m-bar{left:16px;top:calc(54px + env(safe-area-inset-top));transform:none}
+  .m-side{top:calc(50px + env(safe-area-inset-top));transform:none;flex-direction:row}#mzi,#mzo{display:none}.m-find:focus-within input{width:150px}} /* pinch zooms; the buttons would sit on the labels */
 .m-hint{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--dock) + 26px + env(safe-area-inset-bottom));font:11px var(--mono);color:var(--t4);white-space:nowrap;pointer-events:none;transition:opacity .8s}
 .m-panel{position:absolute;right:16px;top:calc(54px + env(safe-area-inset-top));width:272px;max-height:calc(100% - 150px);overflow:auto;border:1px solid var(--b2);border-radius:16px;padding:14px;
   background:rgba(10,10,13,.86);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);box-shadow:0 30px 80px rgba(0,0,0,.7);animation:mpanel .3s var(--ease)}
@@ -1026,8 +1027,14 @@ input,textarea,select,[contenteditable]:not([contenteditable=false]){caret-color
 @media(max-width:720px){
   .drail{top:auto;bottom:10px;left:50%;transform:translateX(-50%);flex-direction:row;max-width:calc(100% - 16px);max-height:none;overflow-x:auto}
   .drail i{width:1px;height:auto;margin:6px 3px}
-  .dprops{bottom:68px}.dhint{display:none}.dw #clr{display:none}.dw .vstage{margin:0 0 116px}
+  .dprops{bottom:68px}.dhint{display:none}.dw #dn{margin-left:auto}.dg .sw{width:26px;height:26px}.dw #clr{display:none}.dw .vstage{margin:0 0 116px}
 }
+
+/* rows that slide sideways fade out on the side where there is more; browsers without scroll timelines just cut them off */
+@property --fl{syntax:'<length>';inherits:false;initial-value:0px}
+@property --fr{syntax:'<length>';inherits:false;initial-value:0px}
+@keyframes slides{0%{--fl:0px;--fr:38px}12%,88%{--fl:38px;--fr:38px}100%{--fl:38px;--fr:0px}}
+@supports(animation-timeline:scroll()){@media(max-width:720px){.tabs,.chips.scroll,.drail,.dprops{-webkit-mask:linear-gradient(90deg,transparent,#000 var(--fl),#000 calc(100% - var(--fr)),transparent);mask:linear-gradient(90deg,transparent,#000 var(--fl),#000 calc(100% - var(--fr)),transparent);animation:slides linear both;animation-timeline:scroll(self x)}}}
 
 /* ============ notes workspace ============ */
 .nw [hidden],.nmenu [hidden],.nb-tb[hidden],.nb-drop[hidden]{display:none!important}

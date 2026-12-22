@@ -468,7 +468,8 @@ function engine(box) {
   function find() {
     const ws = $('#mq', box).value.toLowerCase().split(/\s+/).filter(Boolean); turn = 0;
     const has = s => { s = s.toLowerCase(); return ws.every(w => s.includes(w)); };
-    found = ws.length ? new Set(graph.nodes.filter(n => has(`${n.title} ${n.meta} ${n.text} ${n.g.name}`)).sort((a, b) => has(b.title) - has(a.title))) : null; // a match in the title comes first
+    const rank = n => has(n.title) * 2 + n.id.startsWith('n:');
+    found = ws.length ? new Set(graph.nodes.filter(n => has(`${n.title} ${n.meta} ${n.text} ${n.g.name}`)).sort((a, b) => rank(b) - rank(a))) : null; // a match in the title comes first, and your notes before the trades named after them
     linkKey = ''; $('#mqn', box).textContent = found ? (found.size ? found.size : 'none') : '';
   }
   $('#mq', box).oninput = () => { if (replay) endReplay(); select(null); find(); poke(); };

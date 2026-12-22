@@ -1,6 +1,6 @@
 // Picture editor: mark up a chart or photo with shapes, text and trade tools, then select and change any of it later.
 // The untouched picture and the shapes are kept apart (orig + strokes + crop on the image record), so nothing is ever baked in for good.
-import { $, $$, icon, pushLayer, topLayer, closeLayer } from './ui.js';
+import { $, $$, icon, pushLayer, topLayer, closeLayer, centerOn } from './ui.js';
 
 // =================== pan / zoom stage ===================
 // Pans and zooms `el` (natural size w×h) inside `stage`. onDraw(phase, x, y, e) takes single-pointer input when it returns true;
@@ -495,7 +495,7 @@ export function draw(src, { strokes: init = [], crop: crop0 = null, onSave } = {
       refresh();
     }
     function refresh() {
-      $$('#dt button', L.el).forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
+      $$('#dt button', L.el).forEach(b => b.classList.toggle('on', b.dataset.tool === tool)); centerOn($('#dt', L.el));
       stage.dataset.tool = spaced ? 'hand' : tool;
       $('#dh', L.el).textContent = sel.length && tool === 'select' && !ed ? `${sel.length} selected · drag to move · arrows nudge · Del removes` : HINT[tool] || '';
       $('#un', L.el).disabled = !past.length; $('#re', L.el).disabled = !future.length;

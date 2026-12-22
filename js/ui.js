@@ -262,6 +262,8 @@ export function axis(vals) {
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(v);
   return { ticks, y: v => ((hi - v) / sp) * 100, dec: step < 1 ? 1 : 0 };
 }
+// On a phone a row of tabs or tools is wider than the screen: bring the active one to the middle.
+export const centerOn = row => { const on = $('.on', row); if (on) row.scrollLeft += on.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - on.offsetWidth) / 2; };
 // Equity curve with hover crosshair. pts: [{cum, dd, label}]
 export function mountCurve(el, pts, { c = '#22d3ee', fmt = v => fR(v) } = {}) {
   if (pts.length < 2) { el.innerHTML = '<p class="empty">Log at least 2 closed trades to see the curve.</p>'; return; }
