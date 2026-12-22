@@ -170,7 +170,7 @@ function frame() {
         <div style="flex:none" id="tacw">${acctFilter()}</div>
       </div>
       <div class="chips scroll" id="trf">
-        ${['All', 'Wins', 'Losses', 'BE', 'Open'].map(x => `<button class="chip" data-res="${x}">${x}</button>`).join('')}${SEP}
+        ${['All', 'Wins', 'Losses', 'BE', 'Open'].map(x => `<button class="chip" data-res="${x}" ${x === 'BE' ? 'data-tip="Break-even: within 5% of what you risked"' : ''}>${x}</button>`).join('')}${SEP}
         ${SESSIONS.map(x => `<button class="chip" style="--c:var(--blue)" data-ses="${x}">${x}</button>`).join('')}${SEP}
         <button class="chip" style="--c:var(--red)" data-broken>Rules broken</button>
         ${setups.map(x => `<button class="chip" style="--c:var(--green)" data-setup="${esc(x)}">${esc(x)}</button>`).join('')}

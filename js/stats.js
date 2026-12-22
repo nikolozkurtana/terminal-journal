@@ -88,7 +88,7 @@ function overview(ts) {
     : broke.tot < 0 ? `Broken-rule trades cost you <b class="dn mono">${fu(broke.tot)}</b> in total.` : `Broken-rule trades still netted <b class="mono">${fu(broke.tot)}</b>. That is luck, not an edge.`;
   return `<div class="grid g4">
     ${kpi({ v: fu(u.tot), label: 'Net result', sub: `${s.closed} closed · ${days} trading days`, badge: `${s.open} open`, c: 'var(--orange)', bars: wu.map(x => x.tot), tips: wk.map((w, i) => `Week of ${wl(w)}\n${fu(wu[i].tot)}`) })}
-    ${kpi({ v: pct(s.win), label: 'Win rate', sub: `${s.w}W · ${s.l}L · ${s.be}BE`, badge: `${s.curStreak > 0 ? s.curStreak + 'W' : s.curStreak < 0 ? -s.curStreak + 'L' : '0'} streak`, c: 'var(--green)', bars: wk.map(w => w.win || 0), tips: wk.map(w => `Week of ${wl(w)}\n${pct(w.win)} win · ${plural(w.closed, 'trade')}`) })}
+    ${kpi({ v: pct(s.win), label: 'Win rate', sub: `${s.w}W · ${s.l}L · <span data-tip="BE: break-even, within 5% of what you risked">${s.be}BE</span>`, badge: `${s.curStreak > 0 ? s.curStreak + 'W' : s.curStreak < 0 ? -s.curStreak + 'L' : '0'} streak`, c: 'var(--green)', bars: wk.map(w => w.win || 0), tips: wk.map(w => `Week of ${wl(w)}\n${pct(w.win)} win · ${plural(w.closed, 'trade')}`) })}
     ${kpi({ v: pfS(u.pf), label: 'Profit factor', sub: `avg win ${fu(u.avgWin, 1)} · loss ${fu(u.avgLoss, 1)}`, badge: `exp ${fu(u.avg)}`, c: 'var(--blue)', bars: wu.map(w => (w.pf === Infinity ? 3 : w.pf) || 0) })}
     ${kpi({ v: fu(u.maxDD), label: 'Max drawdown', sub: `${u.under < -1e-9 ? `${fu(u.under)} from peak now` : 'At the equity peak'} · losing run ${s.lossStreak}`, badge: `${s.winStreak} best run`, c: 'var(--red)', bars: wu.map(x => x.maxDD) })}
   </div>

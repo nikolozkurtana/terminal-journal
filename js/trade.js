@@ -42,7 +42,7 @@ async function showDetail(L, body, id) {
     <div class="sheet-b">
       <div class="td-hero"><div><div class="lbl">${esc(relDay(t.date))}${t.time ? ' · ' + esc(t.time) : ''}${t.timeOut ? '–' + esc(t.timeOut) : ''}</div>
         <div class="big mono ${tone(v ?? r)}" style="margin-top:10px">${v != null ? fu(v) : r == null ? 'Open' : fR(r)}</div><div class="mono t2" style="margin-top:6px">${cfg.unit === 'R' ? f$(u) : fR(r)}</div></div>
-        <span class="pill c" style="--c:${o === 'win' ? 'var(--green)' : o === 'loss' ? 'var(--red)' : 'var(--t2)'}">${{ win: 'Win', loss: 'Loss', be: 'Breakeven', open: 'Open' }[o]}</span></div>
+        <span class="pill c" style="--c:${o === 'win' ? 'var(--green)' : o === 'loss' ? 'var(--red)' : 'var(--t2)'}" ${o === 'be' ? 'data-tip="Within 5% of what you risked, so it counts as neither a win nor a loss"' : ''}>${{ win: 'Win', loss: 'Loss', be: 'Break-even', open: 'Open' }[o]}</span></div>
       <div class="td-meta">${t.setup && !bt ? `<button class="pill c" style="--c:var(--ac2)" data-act="setup" data-k="${esc(t.setup)}" data-tip="How this setup does">${icon('book', 12)} ${esc(t.setup)}</button>` : ''}${[t.instrument, d ? (d > 0 ? 'Long' : 'Short') : '', t.session, t.grade && 'Grade ' + t.grade, t.bias && 'Bias ' + t.bias, t.htf && t.ltf ? `${t.htf} → ${t.ltf}` : t.htf || t.ltf, !bt && acctName(t)].filter(Boolean).map(x => `<span class="pill">${esc(x)}</span>`).join('')}
         ${bt ? `<span class="pill c" style="--c:var(--amber)">Backtest · ${esc(acctName(t))}</span>` : ''}
         ${t.rules === false ? '<span class="pill c" style="--c:var(--red)">Rule broken</span>' : '<span class="pill c" style="--c:var(--green)">Rules followed</span>'}</div>
