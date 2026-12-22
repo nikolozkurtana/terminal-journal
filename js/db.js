@@ -16,7 +16,7 @@ const DEF = {
   categories: ['Playbook', 'Psychology', 'Ideas', 'Market notes'],
   map: { links: true, labels: true, motion: true, comets: true },
   unit: 'R', priv: false, fast: false, formHide: [], globe: false, sound: 'rain', mailRead: [],
-  look: { theme: 'void', accent: '#7c5cff', cards: 'glass', bg: 'stars', parallax: true, glide: true, trail: false, win: '#2fe6a0', loss: '#ff5468', saved: [] },
+  look: { theme: 'void', accent: '#7c5cff', cards: 'glass', bg: 'stars', parallax: true, glide: true, trail: false, win: '#2fe6a0', loss: '#ff5468', hole: 'gold', tune: {}, flow: 'alive', dim: 0.5, saved: [] },
   dash: { order: WIDGETS, hidden: [] },
   cols: ['time', 'inst', 'dir', 'session', 'setup', 'grade', 'entry', 'exit', 'size', 'r', 'usd', 'rules', 'img'],
   props: [], study: { min: 0, sessions: 0, yt: '' },
@@ -245,7 +245,7 @@ export async function importJSON(text) {
     if (!cfg.study.yt) cfg.study.yt = str(d.cfg.study?.yt, 300); // checked again when it is shown
     // How the app looks and what is shown where.
     const word = v => typeof v === 'string' && /^[a-z]{2,12}$/.test(v), hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
-    const look = o => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => (['theme', 'cards', 'bg'].includes(k) ? word(v) : ['accent', 'win', 'loss'].includes(k) ? hex(v) : ['parallax', 'glide', 'trail'].includes(k) && yn(v) != null)));
+    const look = o => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => (['theme', 'cards', 'bg', 'hole', 'flow'].includes(k) ? word(v) : k === 'dim' ? n(v) != null && v >= 0 && v <= 1 : k === 'tune' ? v && typeof v === 'object' && Object.values(v).every(t => t && typeof t === 'object' && Object.values(t).every(x => n(x) != null || hex(x))) : ['accent', 'win', 'loss'].includes(k) ? hex(v) : ['parallax', 'glide', 'trail'].includes(k) && yn(v) != null)));
     const saved = (Array.isArray(d.cfg.look?.saved) ? d.cfg.look.saved : []).map(x => ({ name: str(x?.name, 30), look: { ...DEF.look, saved: undefined, ...look(x?.look) } })).filter(x => x.name).slice(-8);
     cfg.look = { ...cfg.look, ...look(d.cfg.look), ...(saved.length && { saved }) };
     for (const k of ['links', 'labels', 'motion', 'comets']) if (yn(d.cfg.map?.[k]) != null) cfg.map[k] = d.cfg.map[k];

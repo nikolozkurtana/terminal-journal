@@ -5,6 +5,7 @@ import { rOf, linksIn, chrono, ymd, addDays, notePlain } from './core.js';
 import { S, cfg, saveCfg } from './db.js';
 import { $, esc, fu, uv, plural, icon, relDay, dateLabel, tog, layerCount } from './ui.js';
 import { space, RS as HR } from './hole.js';
+import { TAU, dot, cross, norm, lerp, rng, gauss, galaxy, clouds, comets, holeTheme } from './cosmos.js';
 import { hasPlan, hasReview, firstLine, catColor, journalFeed, greet } from './parts.js';
 import { openTrade } from './trade.js';
 import { openNote } from './notes.js';
@@ -12,15 +13,8 @@ import { openWeek } from './journal.js';
 
 // ---------- tiny math ----------
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const norm = a => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-const lerp = (a, b, k) => a + (b - a) * k;
-const TAU = Math.PI * 2, RS = HR * 2.6; // RS: shadow radius of the hole in world units
+const RS = HR * 2.6; // RS: shadow radius of the hole in world units
 const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
-const rng = seed => { let h = 1779033703; for (const ch of String(seed)) { h = Math.imul(h ^ ch.charCodeAt(0), 3432918353); h = (h << 13) | (h >>> 19); }
-  return () => { h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; }; };
-const gauss = r => Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(TAU * r());
 const css2rgb = (() => { const c = document.createElement('canvas').getContext('2d'); return s => { c.fillStyle = '#000'; c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(s.replace(/var\((--[\w-]+)\)/, '$1')).trim() || s; const h = c.fillStyle; return h.startsWith('#') ? [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)) : [255, 255, 255]; }; })();
 
 // ---------- textures ----------
@@ -144,40 +138,6 @@ function build() {
     }
   }
   return { G, nodes, links, cons };
-}
-
-// ---------- what fills the space between the notes (14 floats a point, see dust in hole.js) ----------
-const WARM = [1, 0.8, 0.58], WHITE = [0.92, 0.94, 1], BLUE = [0.5, 0.67, 1], PINK = [1, 0.4, 0.62], VIOLET = [0.62, 0.42, 1];
-const mix3 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
-const writer = n => { const a = new Float32Array(n * 14); let o = 0; return { put(U, V, y, a0, sp, size, rgb, al) { a.set(U, o); a.set(V, o + 3); a[o + 6] = y; a[o + 7] = a0; a[o + 8] = sp; a[o + 9] = size; a.set(rgb, o + 10); a[o + 13] = al; o += 14; }, get data() { return a.subarray(0, o); } }; };
-// A two-armed spiral that turns as one piece, sparks circling close to the hole, and far stars all around.
-let milky = null; // made once, in slices, so opening the page never stutters
-async function galaxy(N, gas) {
-  const r = rng('galaxy'), w = writer(N + gas), flat = (R, y, a, sp, size, rgb, al) => w.put([R, 0, 0], [0, 0, R], y, a, sp, size, rgb, al);
-  const arm = blur => { const R = 330 + r() ** 1.25 * 1250; return [R, (r() < 0.5 ? 0 : Math.PI) + Math.log(R / 330) * 2.5 + gauss(r) * blur * (0.6 + 240 / R)]; };
-  for (let i = 0; i < N; i++) {
-    const kind = i / N, big = r() ** 6; if (i % 6000 === 5999) await new Promise(ok => setTimeout(ok));
-    if (kind < 0.74) { const [R, a] = arm(0.24), k = Math.min(1, (R - 330) / 700); flat(R, gauss(r) * (9 + R * 0.022), a, 0.007, 0.6 + r() * 0.8 + big * 3, r() < 0.05 ? PINK : mix3(WARM, r() < 0.6 ? BLUE : WHITE, k), 0.16 + r() * 0.44 + big * 0.6); }
-    else if (kind < 0.92) { const R = 300 + r() ** 0.8 * 1300; flat(R, gauss(r) * (14 + R * 0.05), r() * TAU, 0.007 + 1.5 / R ** 1.2, 0.6 + r() * 0.9, mix3(WARM, WHITE, r()), 0.1 + r() * 0.32); }
-    else if (kind < 0.955) { const R = 215 + r() * 150; flat(R, gauss(r) * 7, r() * TAU, 34 / R ** 1.3, 0.6 + r() * 0.8, WARM, 0.25 + r() * 0.5); }
-    else { const u = r() * 2 - 1, a = r() * TAU, q = Math.sqrt(1 - u * u), R = 900 + r() * 2300, U = [q * Math.cos(a) * R, u * R, q * Math.sin(a) * R], V = norm(cross(U, [0, 1, 0.3])).map(x => x * R); w.put(U, V, 0, r() * TAU, 0.002, 1.4 + r() * 2 + big * 5, r() < 0.2 ? WARM : r() < 0.5 ? BLUE : WHITE, 0.2 + r() * 0.5); }
-  }
-  for (let i = 0; i < gas; i++) { const [R, a] = arm(0.2), k = Math.min(1, (R - 330) / 600), q = r(); flat(R, gauss(r) * R * 0.03, a, 0.007, 130 + r() * 210, mix3(WARM, q < 0.4 ? VIOLET : q < 0.8 ? BLUE : PINK, 0.25 + k * 0.75), 0.036 + r() * 0.05); }
-  return w.data;
-}
-// Each group's own nebula and star dust, plus the comets.
-function clouds(G, comets) {
-  const w = writer(G.length * 134 + comets.length * 900);
-  for (const g of G) {
-    const r = rng('cloud' + g.key), c = g.key === 'trades' ? [0.28, 0.66, 0.72] : g.rgb.map(v => v / 255), n = g.items.length ? 14 : 5, s = Math.min(150, 40 + g.spread * 1.15);
-    for (let i = 0; i < n; i++) w.put([g.pos[0] + gauss(r) * s * 0.62, 0, g.pos[2] + gauss(r) * s * 0.62], [0, 0, 0], g.pos[1] + gauss(r) * s * 0.36, 0, 0, s * (1.1 + r() * 1.3), mix3(c, i % 3 ? c : BLUE, 0.35), g.items.length ? 0.115 : 0.05);
-    for (let i = 0; i < 120; i++) w.put([g.pos[0] + gauss(r) * s * 0.75, 0, g.pos[2] + gauss(r) * s * 0.75], [0, 0, 0], g.pos[1] + gauss(r) * s * 0.5, 0, 0, 0.4 + r() ** 3 * 1.6, mix3(c, WHITE, r() * 0.6), 0.16 + r() * 0.4);
-  }
-  for (const m of comets) for (let i = 0; i < 900; i++) { // a comet is one orbit's worth of points, packed towards its head
-    const f = (i / 899) ** 1.35, U = m.u.map(x => x * m.R), V = m.w.map(x => x * m.R);
-    w.put(U, V, 0, m.a - Math.sign(m.sp) * f * m.len, m.sp, i ? 1.1 + 3.2 * (1 - f) ** 3 : 15, i ? mix3(WHITE, BLUE, f) : WHITE, i ? 0.26 * (1 - f) ** 2.2 : 0.9);
-  }
-  return w.data;
 }
 
 // ---------- the simple drawing, for a browser without WebGL2 ----------
@@ -309,13 +269,11 @@ function engine(box) {
   const mobile = matchMedia('(max-width: 760px)').matches || matchMedia('(pointer: coarse)').matches;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const dpr = Math.min(devicePixelRatio || 1, mobile ? 1.5 : 1.75);
-  const COMETS = [...Array(7)].map((_, i) => { const q = rng('comet' + i), R = 420 + q() * 700, inc = (q() - 0.5) * 1.6, node = q() * TAU;
-    const u = [Math.cos(node), 0, Math.sin(node)], v = norm(cross([0, 1, 0], u)), w = [v[0] * Math.cos(inc), Math.sin(inc), v[2] * Math.cos(inc)];
-    return { R, u, w: norm(w), a: q() * TAU, sp: (0.04 + q() * 0.06) * (q() < 0.5 ? 1 : -1) * (still ? 0.1 : 1), len: 0.9 + q() * 1.1 }; });
-  let sp = space($('#mgl', box), { mobile, still, accent: css2rgb('var(--ac)') }), simple = sp ? null : plain(ctx, { mobile, still, dpr });
+  const COMETS = comets(7, still), th = holeTheme();
+  let sp = space($('#mgl', box), { theme: th, mobile, still }), simple = sp ? null : plain(ctx, { mobile, still, dpr });
   let W = 0, H = 0, F = 0, raf = 0, last = performance.now(), t = 0, idle = 0, hintOff = false, drawn = false;
   let graph = build(), linkKey = '', replay = null, found = null;
-  if (sp) (milky ??= galaxy(mobile ? 14000 : 110000, mobile ? 110 : 340)).then(a => sp?.dust(a));
+  if (sp) galaxy(mobile ? 14000 : 110000, mobile ? 110 : 340, th).then(a => sp?.dust(a));
 
   // camera: current (c) eases toward goal (g); it starts far out and high, so opening the map is a fly-in
   const home = { T: [0, 0, 0], yaw: 0.55, pitch: 0.2, dist: 1200 };
@@ -340,7 +298,7 @@ function engine(box) {
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); sp?.resize(W, H, dpr); simple?.resize(W, H);
   };
   const ro = new ResizeObserver(resize); ro.observe(box); resize();
-  const furnish = () => { linkKey = ''; sp?.extra(clouds(graph.G, cfg.map.comets ? COMETS : [])); };
+  const furnish = () => { linkKey = ''; sp?.extra(clouds(graph.G, cfg.map.comets ? COMETS : [], th)); };
   furnish();
 
   // ---------- frame ----------
