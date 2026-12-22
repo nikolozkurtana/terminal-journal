@@ -1,13 +1,20 @@
 // What if: your own trades again, with extra rules on, such as "stop after 2 losses" or "skip Tuesdays".
 import { whatIf, statsU, isClosed, rOf, group, sessionAt, parseYmd, chrono } from './core.js';
-import { cfg } from './db.js';
-import { esc, fu, uv, pct, plural, tone, icon, axis, dateLabel } from './ui.js';
+import { cfg, saveCfg } from './db.js';
+import { esc, fu, uv, pct, plural, tone, icon, axis, dateLabel, toast } from './ui.js';
 
 const on = new Set(); // the rules switched on; a reload starts clean
+let names = []; // what those are called
 const DAYS = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'];
 const past = t => rOf(t) < -1.1; // fees and a little slippage put an honest full stop just under -1R
 const cut = t => (past(t) ? uv(t) / -rOf(t) : uv(t)); // the same loss, stopped at -1R
 
+// The rules that are on become items on the pre-session checklist.
+export function keepRules(redraw) {
+  const add = names.filter(n => !cfg.routine.includes(n));
+  cfg.routine.push(...add); saveCfg(); redraw();
+  toast(`Added to your pre-session checklist: ${add.join(', ')}`, { action: 'Undo', onAction: () => { cfg.routine = cfg.routine.filter(x => !add.includes(x)); saveCfg(); redraw(); } });
+}
 export function pickRule(id) {
   if (!id) return on.clear();
   const was = on.has(id), kind = id.split(':')[0];
@@ -45,13 +52,14 @@ export function whatView(ts) {
     r.gain = statsU([...x.kept], x.val).tot - was.tot; r.hits = r.cap ? closed.filter(past).length : closed.length - x.kept.size;
   }
   const picked = all.filter(r => on.has(r.id)), { kept, val } = run(closed, picked), now = statsU([...kept], val), gain = now.tot - was.tot;
+  names = picked.map(r => r.name); const fresh = names.some(n => !cfg.routine.includes(n));
   let a = 0, b = 0; const A = [0], B = [0];
   for (const t of closed) { A.push(a += uv(t)); B.push(b += kept.has(t) ? val(t) : 0); } // both lines share every trade's place, so a skipped trade is a flat step
   const { ticks, y, dec } = axis([...A, ...B]), line = s => 'M' + s.map((v, i) => `${((i / closed.length) * 100).toFixed(2)},${y(v).toFixed(2)}`).join('L');
   const fact = (k, v, old, cls = '') => `<div><small>${k}</small><b class="${cls}">${v}</b><span>${picked.length ? 'was ' + old : 'as traded'}</span></div>`;
   const best = all.filter(r => r.gain > 1e-9 && r.hits >= 5).sort((p, q) => q.gain - p.gain).slice(0, 5);
   const year = { month: 'short', year: 'numeric' };
-  return `<div class="card">${head('What if', 'Your own trades, with extra rules on', 'var(--ac)', picked.length ? `<button class="btn sm" data-wi="">${icon('x', 14)} Clear rules</button>` : '')}
+  return `<div class="card">${head('What if', 'Your own trades, with extra rules on', 'var(--ac)', picked.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn sm" data-wikeep ${fresh ? '' : 'disabled'} data-tip="Tick them off in Start session">${icon('check', 14)} ${fresh ? 'Add to my checklist' : 'On your checklist'}</button><button class="btn sm ghost" data-wi="">${icon('x', 14)} Clear</button></div>` : '')}
       <div class="fc"><div class="fc-c"><div class="fc-y">${ticks.map(v => `<span style="top:${y(v)}%">${fu(v, dec)}</span>`).join('')}</div>
         <div class="fc-p">${ticks.map(v => `<u class="${Math.abs(v) < 1e-9 ? 'z' : ''}" style="top:${y(v)}%"></u>`).join('')}<svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Your curve as traded, and with the rules you picked"><path class="was" d="${line(A)}"/>${picked.length ? `<path class="m" d="${line(B)}"/>` : ''}</svg></div>
         <div class="fc-x"><span style="left:0;transform:none">${dateLabel(closed[0].date, year)}</span><span style="left:100%">${dateLabel(closed.at(-1).date, year)}</span></div></div>

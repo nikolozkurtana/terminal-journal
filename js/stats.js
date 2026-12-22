@@ -6,7 +6,7 @@ import { weekly, tradeItem, gmt } from './parts.js';
 import { aiKey, setAiKey, askJSON } from './ai.js';
 import { patternCard, patternLines, setupsView } from './insight.js';
 import { exitsView, exitLines } from './exits.js';
-import { whatView, pickRule } from './whatif.js';
+import { whatView, pickRule, keepRules } from './whatif.js';
 
 const TABS = [['overview', 'Overview'], ['setups', 'Setups'], ['exits', 'Exits'], ['edge', 'Edge'], ['whatif', 'What if'], ['mind', 'Mind'], ['breakdowns', 'Breakdowns'], ['report', 'Report']];
 const UNIT = { R: 'R multiples', $: 'dollars', '%': '% of account' };
@@ -406,6 +406,7 @@ export const statsPage = opts => ({
     el.onclick = e => {
       opts.onClick?.(e);
       if (e.target.closest('[data-tog="aiwords"]')) { cfg.aiWords = !cfg.aiWords; saveCfg(); } // runs before the shared handler flips the switch
+      if (e.target.closest('[data-wikeep]')) keepRules(() => { if (root && tab === 'whatif') draw(false); });
       const wi = e.target.closest('[data-wi]')?.dataset.wi;
       if (wi !== undefined) { pickRule(wi); draw(false); $(`[data-wi="${CSS.escape(wi)}"]`, el)?.focus({ preventScroll: true }); }
       const a = e.target.closest('[data-sa]')?.dataset.sa;
