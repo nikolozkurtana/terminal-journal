@@ -898,6 +898,7 @@ input[type=range]:hover::-webkit-slider-thumb{box-shadow:0 0 0 7px color-mix(in 
 .m-card p{margin:0 0 12px;color:var(--t2);font-size:12.5px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .m-card .row{display:flex;gap:8px;align-items:center;justify-content:space-between}
 .m-hello{position:absolute;left:18px;top:calc(70px + env(safe-area-inset-top));max-width:320px;pointer-events:none}
+.m-hello{transition:opacity .5s,visibility .5s}.near .m-hello{opacity:0;visibility:hidden}
 @media(max-width:760px){.m-hello{display:none}}
 .m-hello h2{margin:0 0 4px;font-size:26px;font-weight:600;letter-spacing:-.03em}
 .m-hello p{margin:0;color:var(--t3);font-size:12.5px}

@@ -62,14 +62,16 @@ vec3 heat(float t){ return t < .5 ? mix(vec3(.55, .09, .02), vec3(1., .42, .11),
 // The gas where a ray crosses the disk: light in rgb, how much it hides in a.
 vec4 disk(vec3 p, vec3 v){
   float r = length(p.xz); if (r < 2.55 || r > OUT) return vec4(0.);
-  float phi = atan(p.z, p.x), om = uSpin * 2.1 * pow(r, -1.5), d = 0., fine = 0.;
+  float phi = atan(p.z, p.x), om = uSpin * 2.1 * pow(r, -1.5), d = 0., fine = 0., thread = 0., cl = smoothstep(24., 8., distance(p, uCam));
   for (int k = 0; k < 2; k++) { // the inside laps the outside, which would wind the gas up for ever: fade between two copies that start over in turn
     float ph = fract(uT / 30. + .5 * float(k)), w = 1. - abs(2. * ph - 1.), a = phi - om * (ph - .5) * 30. + 1.5 * log(r) + float(k) * 2.;
     vec3 q = vec3(cos(a), sin(a), 0.) * 1.7; q.z = r * .9 + float(k) * 13.;
     q.z += .55 * vn(q * 1.4 + 7.);
     d += w * fbm(vec3(q.xy, q.z * 1.5), 6);
     fine += w * (.7 * vn(vec3(q.xy * 2.6, q.z * 9.)) + .3 * vn(vec3(q.xy * 7., q.z * 27.)));
+    if (cl > 0.) thread += w * (1. - abs(2. * vn(vec3(q.xy * 5., q.z * 21. + 3. * d)) - 1.)) * (.45 + .55 * vn(vec3(q.xy * 23., q.z * 88.)));
   }
+  fine = mix(fine, .28 + 1.15 * thread * thread, cl * .72); // from close by the gas breaks up into threads
   float gas = smoothstep(.27, .76, d) * (.42 + 1.15 * fine * fine), pr = prof(r);
   gas *= .72 + .28 * smoothstep(.0, .5, abs(fract(r * .42 + .12 * sin(phi)) - .5) * 2.); // faint gaps, like the rings of a planet
   float be = sqrt(.5 / (r - 1.)) * .9, dop = sqrt(1. - be * be) / (1. - be * dot(vec3(-p.z, 0., p.x) / r, -v)); // the side turning towards you is brighter
@@ -165,9 +167,9 @@ void main(){ vec2 u = gl_FragCoord.xy / uRes; vec3 c = textureLod(uA, u, 0.).rgb
   for (int i = 0; i < 4; i++) { vec2 d = vec2(i & 1, i >> 1) * 2. - 1.; c += textureLod(uA, u + d * uPx, 0.).rgb; c += textureLod(uA, u + (i < 2 ? vec2(d.x, 0.) : vec2(0., d.x)) * uPx, 0.).rgb * 2.; }
   o = vec4(c / 16. * uK, 1.); }`;
 const FINAL = `#version 300 es
-precision highp float; uniform sampler2D uA, uB; uniform vec2 uRes; uniform float uT; out vec4 o;
+precision highp float; uniform sampler2D uA, uB; uniform vec2 uRes; uniform float uT, uEx; out vec4 o;
 void main(){ vec2 u = gl_FragCoord.xy / uRes, q = u - .5; vec3 c = textureLod(uA, u, 0.).rgb + textureLod(uB, u, 0.).rgb * .34; c *= 1. - dot(q, q) * .55;
-  c = 1. - exp(-c * 1.15); c = mix(c, c * c * (3. - 2. * c), .25);
+  float l = max(c.r, max(c.g, c.b)) + 1e-4; c = mix(1. - exp(-c * uEx), c / l * (1. - exp(-l * uEx)), .5); c = mix(c, c * c * (3. - 2. * c), .25);
   o = vec4(c + (fract(sin(dot(gl_FragCoord.xy + fract(uT) * 61., vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255., 1.); }`; // a little noise, so dark gradients don't show steps
 
 const LEVELS = [[1, 4, 260], [1, 2, 230], [1, 1, 210], [0.72, 1, 180], [0.52, 1, 150], [0.38, 1, 120]]; // [resolution, samples per pixel, steps along a ray], from best to fastest
@@ -266,7 +268,8 @@ export function space(cv, { mobile = false, still = false, accent = [124, 92, 25
       gl.enable(gl.BLEND);
       for (let i = blooms.length - 1; i > 0; i--) onto(blooms[i - 1], P.up, { uA: blooms[i], uPx: [1 / blooms[i].w, 1 / blooms[i].h], uK: 0.9 });
       gl.disable(gl.BLEND);
-      onto(null, P.final, { uA: full, uB: blooms[0], uT: t });
+      const near = Math.max(0, Math.min(1, (620 - Math.hypot(...cam)) / 460));
+      onto(null, P.final, { uA: full, uB: blooms[0], uT: t, uEx: 1.2 - 0.72 * near * near * (3 - 2 * near) }); // like an eye: less light let in close to the disk
       if (timed) gl.endQuery(tq.TIME_ELAPSED_EXT);
       return true;
     },

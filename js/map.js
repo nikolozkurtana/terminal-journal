@@ -357,6 +357,7 @@ function engine(box) {
     c.yaw = lerp(c.yaw, g.yaw, slow); c.pitch = lerp(c.pitch, g.pitch, slow); c.dist = lerp(c.dist, g.dist, slow * 0.8);
     for (let i = 0; i < 3; i++) c.T[i] = lerp(c.T[i], g.T[i], k * 0.7);
     setCam();
+    box.classList.toggle('near', c.dist < 420);
     if (replay) { replay.at += dt * replay.speed; if (replay.at > replay.to + 4) endReplay(); else {
       const ts = graph.nodes.filter(n => n.lab && n.day <= replay.at), s = `${dateLabel(addDays(replay.from, Math.min(replay.to, Math.max(0, Math.floor(replay.at)))), { day: 'numeric', month: 'long', year: 'numeric' })}<small>${ts.length} trade${ts.length === 1 ? '' : 's'} · ${fR(ts.reduce((x, n) => x + (n.r || 0), 0), 1)}</small>`;
       if (s !== replay.said) $('#mwhen', box).innerHTML = replay.said = s;
