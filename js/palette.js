@@ -48,7 +48,7 @@ function records(act) {
   }
   for (const n of S.notes) out.push(n.kind === 'week'
     ? { g: 'Weekly reviews', ic: 'calendar', t: n.title || 'Week', s: n.focus ? 'Focus: ' + n.focus : '', hay: [n.best, n.worst, n.patterns].join(' '), at: n.updated || 0, run: () => act('week', { week: n.week }) }
-    : { g: 'Notes', ic: 'note', t: n.title || firstLine(notePlain(n.body), 60) || 'Untitled', s: [n.cat, ...(n.tags || []).map(x => '#' + x)].filter(Boolean).join(' · '), hay: n.body, at: n.updated || 0, run: () => act('note', { id: n.id }) });
+    : { g: 'Notes', ic: 'note', t: n.title || firstLine(notePlain(n.body), 60) || 'Untitled', s: [n.cat, ...(n.tags || []).map(x => '#' + x)].filter(Boolean).join(' · '), hay: notePlain(n.body), at: n.updated || 0, run: () => act('note', { id: n.id }) });
   for (const d of Object.values(S.days).sort((a, b) => b.date.localeCompare(a.date))) if (hasPlan(d) || hasReview(d)) out.push({
     g: 'Journal days', ic: 'journal', t: dateLabel(d.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
     s: firstLine(d.lesson || d.plan || d.well || d.improve || d.note || (d.bias ? 'Bias ' + d.bias : ''), 80),
@@ -74,7 +74,7 @@ export function openPalette(act) {
       groups.push(['Recent', recs.slice().sort((a, b) => b.at - a.at).slice(0, 4)], ['Commands', cmds]);
     } else {
       groups.push(['Commands', cmds.filter(c => words.every(w => `${c.t} ${c.s || ''}`.toLowerCase().includes(w))).slice(0, 4)]);
-      const found = recs.filter(hit);
+      const inTitle = it => words.every(w => it.t.toLowerCase().includes(w)), found = recs.filter(hit).sort((a, b) => inTitle(b) - inTitle(a)); // a match in the title comes first
       for (const g of ['Trades', 'Notes', 'Journal days', 'Weekly reviews']) groups.push([g, found.filter(r => r.g === g).slice(0, 6)]);
     }
     flat = [];

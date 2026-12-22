@@ -1,5 +1,5 @@
 // Shared UI: formatting (R / $ / %), icons, layers (sheets with back-button support), toasts, tooltips, charts.
-import { ymd, parseYmd, daysBetween, rOf, usdOf } from './core.js';
+import { ymd, parseYmd, daysBetween, rOf, usdOf, money } from './core.js';
 import { cfg, sizeOf } from './db.js';
 
 export const $ = (s, el = document) => el.querySelector(s);
@@ -17,7 +17,7 @@ export const fP = (v, d = 2) => (!ok(v) ? '—' : sgn(v) + Math.abs(v).toFixed(d
 export const uv = t => { if (cfg.unit === 'R') return rOf(t); const u = usdOf(t), size = sizeOf(t); return cfg.unit === '$' ? u : u != null && size ? (u / size) * 100 : null; };
 export const fu = (v, d) => (cfg.unit === '$' ? f$(v) : cfg.unit === '%' ? fP(v, d) : fR(v, d));
 export const tone = v => (!ok(v) || Math.abs(v) < 1e-9 ? '' : v > 0 ? 'up' : 'dn');
-export const num = v => { v = String(v ?? '').trim().replace(/\s/g, '').replace(',', '.'); return v === '' || !Number.isFinite(+v) ? null : +v; };
+export const num = money; // "25,310.25", "$50,000" and "12,5" all read right
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 export const today = () => ymd(new Date());
 export const nowHM = () => new Date().toTimeString().slice(0, 5);
@@ -134,7 +134,7 @@ export function pushLayer(html, { cls = '', guard, onClose } = {}) {
   el.className = 'layer ' + cls;
   el.innerHTML = html;
   $('#layers').append(el);
-  const L = { el, guard, onClose };
+  const L = { el, guard, onClose, back: document.activeElement };
   stack.push(L);
   history.pushState({ layer: stack.length }, '');
   document.body.classList.add('lock');
@@ -155,6 +155,7 @@ export function syncLayers() {
     stack.pop();
     L.onClose?.();
     L.el.remove();
+    if (document.activeElement === document.body && L.back?.isConnected) L.back.focus({ preventScroll: true });
   }
   if (!stack.length) document.body.classList.remove('lock');
   waiters.splice(0).forEach(f => f());
@@ -162,7 +163,8 @@ export function syncLayers() {
 export const go = path => { location.hash = '#/' + path; };
 // Sheet: scrim + panel. Returns { L, body } where body is the scrollable panel.
 export function sheet(inner, opts = {}) {
-  const L = pushLayer(`<div class="scrim" data-close></div><section class="sheet" role="dialog" aria-modal="true">${inner}</section>`, opts);
+  const L = pushLayer(`<div class="scrim" data-close></div><section class="sheet" role="dialog" aria-modal="true" tabindex="-1">${inner}</section>`, opts);
+  $('.sheet', L.el).focus({ preventScroll: true }); // keys and screen readers start inside the sheet, and go back where they were after
   return { L, body: $('.sheet', L.el) };
 }
 
@@ -217,7 +219,7 @@ export function initControls() {
       if (g.classList.contains('rate')) { const v = b.classList.contains('on') ? +b.dataset.v : 0; $$('button', g).forEach(x => x.classList.toggle('fill', +x.dataset.v < v)); }
     } else {
       const g = b.closest('[data-chips]');
-      if (g.hasAttribute('data-single')) $$('.chip', g).forEach(x => x !== b && x.classList.remove('on'));
+      if (g.hasAttribute('data-single')) $$('.chip', g).forEach(x => { if (x !== b) { x.classList.remove('on'); x.setAttribute('aria-pressed', 'false'); } });
       b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on'));
     }
     b.dispatchEvent(new Event('input', { bubbles: true }));

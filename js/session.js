@@ -1,5 +1,5 @@
 // Start session: the pre-market cockpit. Readiness, checklist, plan and intention for today, then a live session clock.
-import { S, cfg, saveCfg, saveDay } from './db.js';
+import { S, cfg, saveCfg, saveDay, sessionDay } from './db.js';
 import { READY, readiness, readyWord, statsU, KILLZONES, windowsIn, rOf, isClosed, hasPlan } from './core.js';
 import { $, $$, esc, icon, seg, segVal, rate, radar, toast, today, dateLabel, relDay, fu, uv, f$, tone, timeIn, countdown, elapsed } from './ui.js';
 import { clocks, tickClocks } from './parts.js';
@@ -11,7 +11,7 @@ const ADVICE = { Prime: 'Green light. Trade your plan and nothing else.', Ready:
 const WORD_C = { Prime: 'green', Ready: 'acc', 'Needs work': 'amber', 'Sit out': 'red', 'Not rated': '' };
 let root = null, day = today(), iv = 0, timer = 0, n = 0;
 const kv = (k, v) => `<div class="kvl" style="padding:7px 0;border-bottom:1px solid rgba(255,255,255,.04)"><span>${k}</span><b>${v}</b></div>`;
-const live = () => S.trades.filter(t => t.date === day && t.test !== 'back');
+const live = () => S.trades.filter(t => t.date >= day && t.test !== 'back'); // >=: a session that ran past midnight keeps the trades logged after it
 
 // ---------- pieces ----------
 function killzones() {
@@ -114,7 +114,7 @@ async function save(extra) {
 const later = () => { clearTimeout(timer); timer = setTimeout(save, 450); };
 
 function render(el) {
-  root = el; day = today();
+  root = el; day = sessionDay();
   el.innerHTML = `<div class="pg"><div class="ph"><div><h1>Start session</h1><p>${dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' })} · get ready, then trade the plan.</p></div>
       <div class="ph-r"><button class="btn sm" data-go="journal/${day}">${icon('journal', 14)} Today’s journal</button></div></div>
     <div class="ss"><div style="display:grid;gap:14px;min-width:0"><div class="card glide" style="--i:0">${clocks()}</div>${form()}</div>

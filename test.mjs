@@ -140,4 +140,11 @@ const bts = [...Array(12)].map((_, i) => ({ date: J.addDays('2025-03-03', i), en
 const p0 = J.progress({ trades: ts, days: {}, notes: [] }), p1 = J.progress({ trades: [...ts, ...bts], days: {}, notes: [] });
 assert.strictEqual(p1.xp, p0.xp);
 assert.deepStrictEqual(p1.ach.filter((a, i) => a.on !== p0.ach[i].on).map(a => a.id), ['lab']);
+// A weekend off keeps a streak; a missed weekday ends it (2025-03-07 is a Friday)
+assert.strictEqual(J.dayStreak(new Set(['2025-03-06', '2025-03-07', '2025-03-10']), '2025-03-11'), 3);
+assert.strictEqual(J.dayStreak(new Set(['2025-03-06', '2025-03-10']), '2025-03-10'), 1);
+
+// Pictures of deleted notes: only old, unmentioned ones that were made for notes
+const now = Date.now(), pid = (p, days) => p + '-' + (now - days * 864e5).toString(36) + 'abcdef', used = pid('nimg', 30);
+assert.deepStrictEqual(J.orphans([used, pid('nimg', 9), pid('nimg', 2), pid('ncov', 30), 'bg', pid('chart', 30)], `![](img:${used})`, now), [pid('nimg', 9), pid('ncov', 30)]);
 console.log('all tests passed');

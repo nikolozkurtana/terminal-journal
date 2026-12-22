@@ -1,6 +1,6 @@
 // Dashboard: widgets you can show, hide and reorder (cfg.dash). Every result follows the R / $ / % toggle; backtests stay out.
 import { stats, statsU, group, rOf, isClosed, outcome, addDays, mondayOf, parseYmd, MARKETS, KILLZONES, windowsIn, partsIn, readiness, readyWord, habits, progress, dayStreak, hasPlan, histogram, isOpen } from './core.js';
-import { S, cfg, saveCfg, WIDGETS } from './db.js';
+import { S, cfg, saveCfg, WIDGETS, sessionDay } from './db.js';
 import { $, esc, fR, fu, uv, pct, tone, icon, kpi, gauge, donut, spark, smooth, mountCurve, sheet, seg, segVal, tog, today, dateLabel, timeIn, countdown, elapsed } from './ui.js';
 import { tradeItem, greet, gmt } from './parts.js';
 import { cal, nextRed } from './markets.js';
@@ -16,7 +16,7 @@ const open = (ws, tz) => ws.filter(([f]) => !['Sat', 'Sun'].includes(weekday(f, 
 
 // ---------- widgets ----------
 function hello() {
-  const g = greet(), td = today(), D = S.days[td] || {}, rf = nextRed(), sc = readiness(D.ready), on = D.live && !D.ended;
+  const g = greet(), td = today(), D = S.days[sessionDay()] || {}, rf = nextRed(), sc = readiness(D.ready), on = D.live && !D.ended;
   const p = progress({ trades: S.trades, days: S.days, notes: S.notes, study: cfg.study.min });
   const st = dayStreak(new Set([...live().map(t => t.date), ...Object.values(S.days).filter(d => hasPlan(d) || d.grade || d.lesson).map(d => d.date)]), td);
   const chips = [
@@ -83,8 +83,8 @@ function mind() {
       ${hurt ? `<div class="kvl" style="padding:5px 0"><span>Felt most</span><b>${esc(hurt.k)} · ${hurt.n}×</b></div>` : ''}</div></div>`;
 }
 function days() {
-  const list = [];
-  for (let d = today(); list.length < 15; d = addDays(d, -1)) { const w = parseYmd(d).getDay(); if (w && w < 6) list.unshift(d); }
+  const list = [], had = new Set(live().map(t => t.date)); // a weekend day counts when it has trades: Friday's NY PM ends on Saturday here
+  for (let d = today(); list.length < 15; d = addDays(d, -1)) if (parseYmd(d).getDay() % 6 || had.has(d)) list.unshift(d);
   return `<div class="card">${head('var(--green)', 'Last 15 trading days', '', more('journal', 'Journal'))}<div class="tiles">${list.map(d => {
     const ts = live().filter(t => t.date === d), u = statsU(ts, uv), cls = !ts.length ? '' : u.tot > 1e-9 ? 'g' : u.tot < -1e-9 ? 'r' : '';
     return `<button class="tile ${cls}" data-go="journal/${d}" data-tip="${esc(dateLabel(d))}\n${ts.length ? ts.length + ' trade' + (ts.length > 1 ? 's' : '') : 'No trades'}"><small>${dateLabel(d, { weekday: 'short', day: 'numeric' })}</small><b>${ts.length ? fu(u.tot, 1) : '—'}</b></button>`;
@@ -135,12 +135,12 @@ function split() {
       <div>${g.map((x, i) => `<div class="sl" data-go="trades?setup=${encodeURIComponent(x.k)}" style="cursor:pointer" data-tip="${esc(x.k)}\n${x.n} trades · ${pct(x.win)} win"><i style="background:${SC[i]}"></i><span>${esc(x.k)}</span>${spark(x.u.pts.map(p => p.cum), SC[i])}<b class="${tone(x.u.tot)}">${fu(x.u.tot, 1)}</b></div>`).join('') || '<p class="empty">Setups rank here once trades close.</p>'}</div></div></div>`;
 }
 function heatW() {
-  const ts = live().filter(isClosed), SS = ['Asia', 'London', 'NY AM', 'NY PM'], WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-  const cells = WD.map((w, i) => SS.map(se => { const x = ts.filter(t => t.session === se && parseYmd(t.date).getDay() === i + 1); return { w, se, n: x.length, v: statsU(x, uv).tot, win: stats(x).win }; }));
+  const ts = live().filter(isClosed), SS = ['Asia', 'London', 'NY AM', 'NY PM'], WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const cells = WD.map((w, i) => SS.map(se => { const x = ts.filter(t => t.session === se && parseYmd(t.date).getDay() === (i + 1) % 7); return { w, se, n: x.length, v: statsU(x, uv).tot, win: stats(x).win }; })).filter((r, i) => i < 5 || r.some(c => c.n));
   const mx = Math.max(1e-9, ...cells.flat().map(c => Math.abs(c.v)));
   return `<div class="card">${head('var(--orange)', 'When you trade best', 'Weekday × session')}
     <div class="hm" style="grid-template-columns:38px repeat(4,minmax(0,1fr))"><div class="h"></div>${SS.map(x => `<div class="h">${x}</div>`).join('')}
-      ${cells.map((row, i) => `<div class="h">${WD[i]}</div>${row.map(c => `<div data-go="trades?session=${encodeURIComponent(c.se)}" style="cursor:pointer;min-height:36px;background:${c.n ? heat(c.v, mx) : 'rgba(255,255,255,.025)'}" data-tip="${c.w} · ${c.se}\n${c.n ? `${fu(c.v)} · ${c.n} trades · ${pct(c.win)} win` : 'No trades'}">${c.n ? fu(c.v, 1) : ''}</div>`).join('')}`).join('')}</div></div>`;
+      ${cells.map(row => `<div class="h">${row[0].w}</div>${row.map(c => `<div data-go="trades?session=${encodeURIComponent(c.se)}" style="cursor:pointer;min-height:36px;background:${c.n ? heat(c.v, mx) : 'rgba(255,255,255,.025)'}" data-tip="${c.w} · ${c.se}\n${c.n ? `${fu(c.v)} · ${c.n} trades · ${pct(c.win)} win` : 'No trades'}">${c.n ? fu(c.v, 1) : ''}</div>`).join('')}`).join('')}</div></div>`;
 }
 function spread() {
   const rs = live().filter(isClosed).map(rOf).filter(r => r != null), bins = histogram(rs, 0.5, -2, 4), mx = Math.max(1, ...bins.map(b => b.n));
@@ -208,7 +208,7 @@ function render(el) {
     $('[data-w="world"]', el).innerHTML = safe('world'); mountW('world');
   });
   iv = setInterval(() => {
-    const D = S.days[today()], c = $('#hl-clk', el), s = $('#hl-el', el), r = $('#hl-rf', el), rf = r && nextRed();
+    const D = S.days[sessionDay()], c = $('#hl-clk', el), s = $('#hl-el', el), r = $('#hl-rf', el), rf = r && nextRed();
     if (c) c.textContent = timeIn(null, new Date(), true);
     if (s && D?.live) s.textContent = elapsed(Date.now() - D.live);
     if (rf) r.textContent = countdown(rf.at - Date.now());

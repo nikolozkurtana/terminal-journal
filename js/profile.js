@@ -1,6 +1,7 @@
 // Profile (replaces settings): rank, account & risk, instruments, your lists, data, install.
 import { S, cfg, saveCfg, exportJSON, exportCSV, importJSON, storageInfo } from './db.js';
 import { progress, RANKS } from './core.js';
+import { applyLooks } from './looks.js';
 import { $, $$, esc, icon, sheet, toast, num, initials, f$, fN, dateLabel } from './ui.js';
 
 let installEvt = null;
@@ -93,6 +94,7 @@ export function openProfile() {
     <input class="inp num" data-pv value="${v ?? ''}" inputmode="decimal" placeholder="$ / pt" aria-label="Dollars per point">
     <button type="button" class="btn icon sm ghost" data-pirm aria-label="Remove instrument">${icon('trash', 15)}</button></div>`;
 
+  const redraw = () => { if (timer) save(); draw(); }; // drawing over a field whose autosave is still waiting would lose it
   const save = () => {
     clearTimeout(timer); timer = null;
     cfg.name = $('#pn', body).value.trim().slice(0, 60);
@@ -122,7 +124,7 @@ export function openProfile() {
     if (e.target.id !== 'pr' || !e.target.files[0]) return;
     const file = e.target.files[0]; e.target.value = '';
     if (!confirm(`Restore “${file.name}”?\n\nIts trades, days and notes are added to this journal. Items that already exist here are replaced by the backup’s version.`)) return;
-    try { const n = await importJSON(await file.text()); draw(); toast(`Restored ${n.trades} trades, ${n.days} days, ${n.notes} notes`); }
+    try { const n = await importJSON(await file.text()); clearTimeout(timer); timer = null; draw(); applyLooks(); toast(`Restored ${n.trades} trades, ${n.days} days, ${n.notes} notes`); }
     catch (err) { toast(err.message, { err: true }); }
   });
   body.addEventListener('click', async e => {
@@ -131,14 +133,14 @@ export function openProfile() {
     if (b.dataset.lrm !== undefined) {
       const k = b.closest('[data-list]').dataset.list, i = +b.dataset.lrm;
       if (k === 'categories' && cfg.categories.length < 2) return toast('Keep at least one note group');
-      cfg[k].splice(i, 1); saveCfg(); draw();
+      cfg[k].splice(i, 1); saveCfg(); redraw();
     }
     if (b.dataset.pirm !== undefined) { b.closest('.pi-r').remove(); save(); }
     if (b.id === 'pia') { $('#pi', body).insertAdjacentHTML('beforeend', instRow()); $('#pi .pi-r:last-child [data-pk]', body).focus(); }
-    if (b.id === 'pb') { await backup(); draw(); }
+    if (b.id === 'pb') { if (timer) save(); await backup(); redraw(); }
     if (b.id === 'pc') exportCSV();
     if (b.id === 'pst') { const ok = await navigator.storage?.persist?.(); toast(ok ? 'Storage protected: the browser won’t clear your journal to free space' : 'The browser decides this itself. Installing the app usually protects it.'); draw(); }
-    if (b.id === 'pin' && installEvt) { installEvt.prompt(); const r = await installEvt.userChoice; installEvt = null; if (r.outcome === 'accepted') toast('Installed'); draw(); }
+    if (b.id === 'pin' && installEvt) { installEvt.prompt(); const r = await installEvt.userChoice; installEvt = null; if (r.outcome === 'accepted') toast('Installed'); redraw(); }
     else if (b.id === 'pin') toast('Open your browser menu and tap “Install app” or “Add to Home screen”', { ms: 5000 });
     if (b.id === 'psh') {
       const url = location.origin + location.pathname;

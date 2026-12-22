@@ -391,7 +391,8 @@ function mapSheet(rows, acct) {
     if (m && +m[1] > 12) { dmy = 'dmy'; break; }
     if (m && +m[2] > 12) break;
   }
-  const to = inAcct(acct), bal = sizeOf(to), defRisk = (to.test === 'live' && cfg.riskUsd) || (bal ? (bal * (cfg.riskPct || 1)) / 100 : '');
+  const riskFor = a => { const to = inAcct(a), bal = sizeOf(to); return String((to.test === 'live' && cfg.riskUsd) || (bal ? +((bal * (cfg.riskPct || 1)) / 100).toFixed(2) : '')); };
+  let defRisk = riskFor(acct);
   const { body } = sheet(`<div class="sheet-h"><button class="btn sm" data-close>Cancel</button><b>Import trades</b><button class="btn sm ac" id="imp">Import</button></div>
     <div class="sheet-b">
       <p class="hint" style="margin:0 0 14px">${total > data.length ? `<b style="color:var(--amber)">${total} rows found; the first ${data.length} are read, so split the file to bring in the rest.</b>` : `${total} rows found.`}
@@ -446,6 +447,7 @@ function mapSheet(rows, acct) {
         <b><span class="${tone(usdOf(t))}">${f$(usdOf(t))}</span> · <span class="${tone(rOf(t))}">${rOf(t) == null ? 'no R' : fR(rOf(t))}</span></b></div>`).join('') : `<p class="empty">${dupes ? 'Everything in this file is already in the journal.' : 'No rows can be read with these columns yet. Start with the date column.'}</p>`)
       + `<p class="hint">${list.length} to import${list.length ? ` · net ${f$(list.reduce((a, t) => a + (usdOf(t) || 0), 0))}${list.some(t => t.fees) ? ` after ${f$(list.reduce((a, t) => a + (t.fees || 0), 0), false)} fees` : ''}` : ''}${dupes ? ` · ${dupes} already in the journal` : ''}${bad ? ` · ${bad} rows without a readable date` : ''}${list.some(t => rOf(t) == null) ? ' · rows without R need a stop column or a risk $' : ''}</p>`;
   };
+  $('#iacct', body).addEventListener('input', e => { const r = $('#irisk', body), v = riskFor(e.target.value); if (r.value === defRisk) r.value = v; defRisk = v; }); // the default follows the account until you type your own
   body.addEventListener('input', preview);
   let busy = false; // a double click would import twice
   $('#imp', body).onclick = async () => {
@@ -468,6 +470,7 @@ export default {
     if (['setup', 'mistake', 'session', 'month', 'acct'].some(k => params[k] !== undefined)) { // links come from live stats, or from a backtesting account (acct)
       Object.assign(F, { test: params.acct ? 'back' : 'live', acct: cfg.demos.length > 1 && params.acct || '', setup: params.setup || '', mistake: params.mistake || '', session: params.session || '', month: /^\d{4}-\d\d$/.test(params.month || '') ? params.month : '', res: 'All', broken: false, q: '', limit: 100, days: 30 });
       view = F.month ? 'days' : 'list';
+      history.replaceState(history.state, '', '#/trades'); // used once: a later redraw keeps the filters as you left them
     }
     frame(); paint();
     el.addEventListener('input', onInput);

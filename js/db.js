@@ -1,5 +1,5 @@
 // IndexedDB storage + in-memory state + settings. Everything lives on this device only.
-import { chrono, rOf, usdOf, riskOf, dirOf, stopPts, minutesBetween, ymd, READY } from './core.js';
+import { chrono, rOf, usdOf, riskOf, dirOf, stopPts, minutesBetween, ymd, addDays, orphans, READY } from './core.js';
 
 // ---------- settings (small, sync access → localStorage) ----------
 export const WIDGETS = ['hello', 'hero', 'perf', 'curve', 'mind', 'days', 'market', 'cal', 'split', 'heat', 'spread', 'week', 'world', 'live', 'recent'];
@@ -84,8 +84,19 @@ export async function load() {
   for (const x of [...t, ...d]) x.updated ??= new Date(x.date + 'T12:00').getTime() || 1;
   S.trades = t.sort(chrono).reverse();
   S.days = Object.fromEntries(d.map(x => [x.date, x]));
-  S.notes = n.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  S.notes = n.sort(newest);
   S.ready = true;
+}
+const newest = (a, b) => (b.updated || 0) - (a.updated || 0);
+// The day a session belongs to. NY PM ends after midnight here, so until it is ended (or 12 h old) a running session keeps its own day.
+export function sessionDay() {
+  const t = ymd(new Date()), y = addDays(t, -1), on = d => d?.live && !d.ended;
+  return !on(S.days[t]) && on(S.days[y]) && Date.now() - S.days[y].live < 12 * 36e5 ? y : t;
+}
+// Note pictures nothing mentions any more (their note was deleted, or they were taken out of it). Runs at start, so undo still finds them.
+export async function sweepPics() {
+  const old = orphans(await tx('imgs', 'readonly', o => o.getAllKeys()), JSON.stringify([S.notes, S.days, S.trades]), Date.now());
+  if (old.length) await tx('imgs', 'readwrite', o => old.forEach(k => o.delete(k)));
 }
 
 // Trade + its new/changed charts in one transaction, then removed charts.
@@ -123,22 +134,22 @@ export async function deleteTrades(ids) {
 }
 export const deleteTrade = id => deleteTrades([id]);
 export async function saveDay(date, patch) {
-  const d = { ...(S.days[date] || { date }), ...patch, updated: Date.now() };
+  const d = S.days[date] = { ...(S.days[date] || { date }), ...patch, updated: Date.now() }; // before the write: a second save for the same day builds on this one
   await tx('days', 'readwrite', o => o.put(d));
-  S.days[date] = d; changed();
+  changed();
   return d;
 }
 export async function saveNote(n, keepTime = false) { // keepTime: a folder move or rename isn't an edit
   if (!keepTime || !n.updated) n.updated = Date.now();
   n.created ??= n.updated;
   await tx('notes', 'readwrite', o => o.put(n));
-  S.notes = [n, ...S.notes.filter(x => x.id !== n.id)]; changed();
+  S.notes = [n, ...S.notes.filter(x => x.id !== n.id)].sort(newest); changed();
 }
 export async function deleteNote(id) {
   const n = S.notes.find(x => x.id === id);
   await tx('notes', 'readwrite', o => o.delete(id));
   S.notes = S.notes.filter(x => x.id !== id); changed();
-  return n ? () => saveNote(n) : null;
+  return n ? () => saveNote(n, true) : null;
 }
 
 // ---------- backup ----------
@@ -220,7 +231,23 @@ export async function importJSON(text) {
     });
     const demos = (Array.isArray(d.cfg.demos) ? d.cfg.demos : []).filter(x => typeof x?.id === 'string' && x.id && n(x.size) > 0).map(x => ({ id: x.id.slice(0, 40), name: str(x.name, 60) || 'Backtesting', size: x.size }));
     cfg.demos = [...demos, ...cfg.demos.filter(x => !demos.some(y => y.id === x.id))];
-    if (n(d.cfg.study?.min) != null) cfg.study.min = Math.max(cfg.study.min, n(d.cfg.study.min));
+    for (const k of ['min', 'sessions']) if (n(d.cfg.study?.[k]) != null) cfg.study[k] = Math.max(cfg.study[k] || 0, n(d.cfg.study[k]));
+    if (!cfg.study.yt) cfg.study.yt = str(d.cfg.study?.yt, 300); // checked again when it is shown
+    // How the app looks and what is shown where.
+    const word = v => typeof v === 'string' && /^[a-z]{2,12}$/.test(v), hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+    const look = o => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => (['theme', 'cards', 'bg'].includes(k) ? word(v) : ['accent', 'win', 'loss'].includes(k) ? hex(v) : ['parallax', 'glide', 'trail'].includes(k) && yn(v) != null)));
+    const saved = (Array.isArray(d.cfg.look?.saved) ? d.cfg.look.saved : []).map(x => ({ name: str(x?.name, 30), look: { ...DEF.look, saved: undefined, ...look(x?.look) } })).filter(x => x.name).slice(-8);
+    cfg.look = { ...cfg.look, ...look(d.cfg.look), ...(saved.length && { saved }) };
+    for (const k of ['links', 'labels', 'motion', 'comets']) if (yn(d.cfg.map?.[k]) != null) cfg.map[k] = d.cfg.map[k];
+    for (const k of ['fast', 'globe']) if (yn(d.cfg[k]) != null) cfg[k] = d.cfg[k];
+    if (['R', '$', '%'].includes(d.cfg.unit)) cfg.unit = d.cfg.unit;
+    if (word(d.cfg.noteBg) || hex(d.cfg.noteBg)) cfg.noteBg = d.cfg.noteBg;
+    if (arr(d.cfg.cols).length) cfg.cols = arr(d.cfg.cols);
+    if (Array.isArray(d.cfg.formHide)) cfg.formHide = arr(d.cfg.formHide);
+    if (d.cfg.dash && typeof d.cfg.dash === 'object') {
+      const w = v => [...new Set(arr(v).filter(x => WIDGETS.includes(x)))];
+      cfg.dash = { order: [...new Set([...w(d.cfg.dash.order), ...WIDGETS])], hidden: w(d.cfg.dash.hidden) };
+    }
     saveCfg();
   }
   await load(); changed();

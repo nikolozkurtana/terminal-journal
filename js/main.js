@@ -1,5 +1,5 @@
 // App shell: hash router, top bar + dock, edge drawers, units, privacy, global actions, keyboard shortcuts.
-import { S, cfg, saveCfg, load, onChange, exportCSV } from './db.js';
+import { S, cfg, saveCfg, load, onChange, exportCSV, sessionDay, sweepPics } from './db.js';
 import { readiness, readyWord, statsU, hasPlan, mondayOf } from './core.js';
 import { $, $$, esc, icon, initTips, initControls, syncLayers, closeLayer, closeAll, layerCount, topLayer, go, toast, today, initials, sheet, fu, uv, tone, countdown, elapsed } from './ui.js';
 import { clocks, tickClocks } from './parts.js';
@@ -53,6 +53,7 @@ function refresh() {
 }
 async function nav(path) {
   await closeAll();
+  if (layerCount()) return; // "Discard your changes?" was answered with no
   if (location.hash === '#/' + path) route(); else go(path);
 }
 
@@ -142,14 +143,16 @@ function updateShell() {
   $$('#cnl .units button').forEach(b => { b.classList.toggle('on', b.dataset.u === cfg.unit); b.setAttribute('aria-checked', b.dataset.u === cfg.unit); });
   const n = unread() || '';
   $('#mbb').textContent = n; $('#dmb').textContent = n;
-  const d = S.days[today()], live = !!(d?.live && !d.ended);
+  const d = S.days[sessionDay()], live = !!(d?.live && !d.ended);
   $('#top [data-p="session"]').classList.toggle('live', live);
   $('#edl').classList.toggle('live', live);
   $('#livep').style.display = live ? '' : 'none';
   tick();
 }
+let lastDay = today();
 function tick() {
-  const d = S.days[today()];
+  const d = S.days[sessionDay()];
+  if (lastDay !== today()) { lastDay = today(); if (cur?.name === 'home') route(true); } // left open past midnight
   if (d?.live && !d.ended) $('#livep').innerHTML = `<i></i>LIVE ${elapsed(Date.now() - d.live)}`;
   const rf = nextRed(), ms = rf ? rf.at - Date.now() : 0;
   $('#erf').textContent = rf && ms < 12 * 36e5 ? '· ' + countdown(ms).split(' ')[0] : '';
@@ -158,7 +161,7 @@ function tick() {
 
 // ---------- drawers ----------
 function todayDrawer() {
-  const d = S.days[today()] || {}, r = readiness(d.ready), live = d.live && !d.ended, ts = S.trades.filter(t => t.date === today() && t.test !== 'back'), u = statsU(ts, uv);
+  const day = sessionDay(), d = S.days[day] || {}, r = readiness(d.ready), live = d.live && !d.ended, ts = S.trades.filter(t => t.date >= day && t.test !== 'back'), u = statsU(ts, uv);
   const row = (k, v, last) => `<div class="kvl" style="padding:8px 0;${last ? '' : 'border-bottom:1px solid var(--b1)'}"><span>${k}</span><b style="max-width:64%;text-align:right;white-space:normal">${v}</b></div>`;
   const plan = [['Bias', d.bias], ['Draw on liquidity', d.dol], ['Intention', d.intention], ['Rule', d.rule], ['Avoid', d.avoid], ['News', d.news], ['Levels', d.levels]].filter(x => x[1]);
   sheet(`<div class="sheet-h"><b>Today’s session</b><button class="btn sm" data-close>Close</button></div><div class="sheet-b">
@@ -166,7 +169,7 @@ function todayDrawer() {
       <div><b style="font-size:16px">${live ? 'Session is live' : d.ended ? 'Session finished' : 'Not started yet'}</b><div class="t3" style="font-size:12.5px">${readyWord(r)}${live ? ' · ' + elapsed(Date.now() - d.live) : ''}</div></div></div>
     ${hasPlan(d) && plan.length ? plan.map(([k, v]) => row(k, esc(v))).join('') : '<p class="empty">No plan for today yet. Two minutes now saves a bad trade later.</p>'}
     ${row('Checklist', `${(d.routine || []).length}/${cfg.routine.length}`)}${row('Today', ts.length ? `<span class="${tone(u.tot)}">${fu(u.tot)}</span> · ${ts.length} trade${ts.length > 1 ? 's' : ''}` : 'No trades', true)}
-    <div style="display:flex;gap:8px;margin-top:18px"><button class="btn ac" data-go="session">${icon('play', 14)} ${live ? 'Open session' : 'Start session'}</button><button class="btn" data-go="journal/${today()}">Journal</button></div></div>`, { cls: 'left narrow' });
+    <div style="display:flex;gap:8px;margin-top:18px"><button class="btn ac" data-go="session">${icon('play', 14)} ${live ? 'Open session' : 'Start session'}</button><button class="btn" data-go="journal/${day}">Journal</button></div></div>`, { cls: 'left narrow' });
 }
 function marketDrawer() {
   const now = Date.now(), ev = cal().filter(e => e.impact === 'High' && e.at > now - 36e5).sort((a, b) => a.at - b.at).slice(0, 10);
@@ -207,6 +210,7 @@ function openMore() {
   addEventListener('cal', refresh);
   addEventListener('mail', updateShell);
   if (shortcut) tradeForm();
+  setTimeout(() => sweepPics().catch(() => {}), 8000);
   refreshCal(); setInterval(refreshCal, 20 * 6e4);
   setInterval(tick, 1000);
   navigator.serviceWorker?.register('sw.js').catch(() => {});

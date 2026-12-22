@@ -1,5 +1,5 @@
 // Small renderers shared by several pages.
-import { rOf, usdOf, outcome, stats, mondayOf, addDays, parseYmd, hasPlan, hasReview, MARKETS, isOpen, wallTime, partsIn, notePlain } from './core.js';
+import { rOf, usdOf, outcome, stats, mondayOf, addDays, parseYmd, ymd, daysBetween, hasPlan, hasReview, MARKETS, isOpen, wallTime, partsIn, notePlain } from './core.js';
 import { S, cfg } from './db.js';
 import { esc, fR, f$, fu, uv, tone, icon, relDay, today, timeIn, countdown } from './ui.js';
 
@@ -38,7 +38,7 @@ export function greet() {
   const head = h < 5 ? `Late night${name}.` : `Happy ${wd}${name}.`;
   let sub = 'Welcome. Set your account and risk in your profile, then log your first trade.';
   if (S.trades.length || Object.keys(S.days).length) {
-    const days = lastSeen ? Math.floor((Date.now() - lastSeen) / 864e5) : 0;
+    const days = lastSeen ? daysBetween(ymd(new Date(lastSeen)), today()) : 0;
     sub = !lastSeen ? 'Welcome back.' : days < 1 ? 'You were last here earlier today' : days === 1 ? 'You were last here yesterday' : `You were last here ${days} days ago`;
   }
   return { head, sub };

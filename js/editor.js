@@ -967,6 +967,7 @@ export function mountEditor(root, md0, o = {}) {
   });
   const endDrag = () => { drag = null; dropAt = null; line.hidden = true; $$('.nb-ghost', root).forEach(y => y.classList.remove('nb-ghost')); };
   root.addEventListener('dragend', endDrag);
+  const gone = new AbortController(), sig = { signal: gone.signal }; // the zone outlives this editor
   zone.addEventListener('dragover', e => {
     const ty = [...e.dataTransfer.types];
     if (locked || !(drag || ty.includes('Files') || ty.includes('text/x-note'))) return;
@@ -976,8 +977,8 @@ export function mountEditor(root, md0, o = {}) {
     dropAt = { b: t, before };
     Object.assign(line.style, { left: lx + 'px', width: Math.max(40, root.getBoundingClientRect().right - lx) + 'px', top: (before ? r.top : r.bottom) - 1.5 + 'px' });
     line.hidden = false;
-  });
-  zone.addEventListener('dragleave', e => { if (!zone.contains(e.relatedTarget)) line.hidden = true; });
+  }, sig);
+  zone.addEventListener('dragleave', e => { if (!zone.contains(e.relatedTarget)) line.hidden = true; }, sig);
   zone.addEventListener('drop', e => {
     const at = dropAt, ty = [...e.dataTransfer.types];
     line.hidden = true;
@@ -989,7 +990,7 @@ export function mountEditor(root, md0, o = {}) {
       if (!at) root.append(nb); else if (at.before) at.b.before(nb); else groupEnd(at.b).after(nb);
       changed(true);
     }
-  });
+  }, sig);
 
   function lock(v) {
     locked = v; root.classList.toggle('nbs-lock', v); tb.hidden = true;
@@ -1020,7 +1021,7 @@ export function mountEditor(root, md0, o = {}) {
     picked: () => picked.length,
     lock, boxFrom, unpick, undo, refresh,
     destroy() {
-      closeMenu(); tb.remove(); line.remove(); clearTimeout(pend);
+      closeMenu(); tb.remove(); line.remove(); clearTimeout(pend); gone.abort();
       document.removeEventListener('selectionchange', onSel); removeEventListener('keydown', onKey, true);
       removeEventListener('mousemove', onMove); removeEventListener('mouseup', onUp);
     },

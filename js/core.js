@@ -135,6 +135,8 @@ export function sessionAt(date, time) {
 // ---------- notes ----------
 // Pictures sit in a note's text as ![image](img:ID); the image itself lives in the imgs store.
 export const IMG_TOKEN = /!\[[^\]\n]*\]\(img:([\w-]{1,60})\)/g;
+// Pictures made for notes that no text mentions, over a week old. Their id is a prefix plus the time they were added in base 36.
+export const orphans = (ids, text, now) => ids.filter(k => /^(nimg|ncov)-\w{8}/.test(k) && !text.includes(k) && now - parseInt(k.slice(5, 13), 36) > 7 * 864e5);
 export const noteImgs = s => [...String(s || '').matchAll(IMG_TOKEN)].map(m => m[1]);
 // Note text and highlight colours: one of these names, or any #rrggbb from the colour picker.
 export const NCOL = { gray: '#9b9aa6', brown: '#c4925f', orange: '#ff9f43', yellow: '#fbbf24', lime: '#a3e635', green: '#2fe6a0', teal: '#2dd4bf',
@@ -268,11 +270,9 @@ export const readiness = r => (r ? READY.reduce((s, k) => s + (r[k] || 5), 0) / 
 export const readyWord = v => (v == null ? 'Not rated' : v >= 8 ? 'Prime' : v >= 6.5 ? 'Ready' : v >= 5 ? 'Needs work' : 'Sit out');
 
 // ---------- streaks ----------
-// Consecutive days up to `end` (inclusive, or from the day before if `end` is missing) that are in the set.
+// Days in a row up to `end` (or up to the day before if `end` is missing) that are in the set. A weekend off never breaks a streak: the market is closed.
 export function dayStreak(set, end) {
-  let d = set.has(end) ? end : addDays(end, -1), n = 0;
-  while (set.has(d)) { n++; d = addDays(d, -1); }
-  return n;
+  for (let d = set.has(end) ? end : addDays(end, -1), n = 0; ; d = addDays(d, -1)) { if (set.has(d)) n++; else if (parseYmd(d).getDay() % 6) return n; }
 }
 
 // ---------- XP, ranks, achievements ----------

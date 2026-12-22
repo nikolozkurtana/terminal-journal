@@ -2,7 +2,7 @@
 import { rOf, usdOf, riskOf, plannedRR, stopPts, dirOf, sizeFor, outcome, sessionAt, minutesBetween, stats, SESSIONS } from './core.js';
 import { S, cfg, saveCfg, saveTrade, deleteTrade, getImg, putImg, instruments, demoOf, demoTrades, sizeOf, acctName, inAcct } from './db.js';
 import { acctOptions } from './parts.js';
-import { $, $$, esc, fR, f$, fN, fu, uv, pct, tone, icon, sheet, pushLayer, topLayer, closeLayer, closeAll, toast, seg, segVal, chips, chipVals, rate, tog, num, uid, today, nowHM, relDay, dateLabel, compress, go } from './ui.js';
+import { $, $$, esc, fR, f$, fN, fu, uv, pct, tone, icon, sheet, pushLayer, topLayer, closeLayer, toast, seg, segVal, chips, chipVals, rate, tog, num, uid, today, nowHM, relDay, dateLabel, compress } from './ui.js';
 import { shareTrade } from './share.js';
 import { panzoom, redraw } from './draw.js';
 
@@ -63,7 +63,7 @@ async function showDetail(L, body, id) {
       ${t.why ? `<div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--cyan)"></span>Why I took it</div><p class="prose">${esc(t.why)}</p></div>` : ''}
       ${t.notes ? `<div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--violet)"></span>Review</div><p class="prose">${esc(t.notes)}</p></div>` : ''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:26px">
-        ${bt ? '' : `<button class="btn" id="day">${icon('journal', 15)} Open day</button>`}<button class="btn" id="dup">${icon('copy', 15)} Duplicate</button>
+        ${bt ? '' : `<button class="btn" data-go="journal/${t.date}">${icon('journal', 15)} Open day</button>`}<button class="btn" id="dup">${icon('copy', 15)} Duplicate</button>
         <button class="btn" id="sh">${icon('share', 15)} Share</button><button class="btn danger" id="del">${icon('trash', 15)} Delete</button></div>
     </div>`;
   body.scrollTop = 0;
@@ -84,7 +84,6 @@ async function showDetail(L, body, id) {
   $('#ed', body).onclick = async () => { await closeLayer(); tradeForm(id, { reopen: true }); };
   $('#sh', body).onclick = () => shareTrade(id);
   $('#dup', body).onclick = async () => { await closeLayer(); tradeForm(null, { dup: t }); };
-  if (!bt) $('#day', body).onclick = async () => { await closeAll(); go('journal/' + t.date); };
   $('#del', body).onclick = async () => {
     if (!confirm('Delete this trade and its charts?')) return;
     try { const undo = await deleteTrade(id); await closeLayer(); toast('Trade deleted', { action: 'Undo', onAction: () => undo?.() }); }
@@ -98,7 +97,8 @@ export async function tradeForm(id, { date, dup, reopen, demo } = {}) { // demo:
   if (id) {
     const x = S.trades.find(y => y.id === id);
     if (!x) return toast('That trade no longer exists', { err: true });
-    t = structuredClone(x); imgs = await loadImgs(t);
+    t = structuredClone(x);
+    try { imgs = await loadImgs(t); } catch (e) { return toast('Could not read this trade’s charts: ' + e.message, { err: true }); } // opening without them would drop them on save
   } else if (dup) {
     t = { ...structuredClone(dup), id: uid(), date: today(), time: nowHM(), timeOut: '', exit: null, pnl: null, imgIds: [], mistakes: [], emotions: [], notes: '', why: '',
       rules: true, exec: {}, conf: null, focus: null, created: undefined, updated: undefined };
@@ -123,6 +123,7 @@ export async function tradeForm(id, { date, dup, reopen, demo } = {}) { // demo:
   });
 }
 
+const NUMS = ['entry', 'stop', 'target', 'exit', 'contracts', 'fees', 'risk', 'pnl'];
 function mountForm(L, body, t, imgs, done) {
   const removed = [], insts = [...new Set([...instruments(), t.instrument].filter(Boolean))];
   const setups = [...new Set([...cfg.setups, ...S.trades.map(x => x.setup)].filter(Boolean))];
@@ -183,9 +184,9 @@ function mountForm(L, body, t, imgs, done) {
   const read = () => {
     const fd = new FormData(f), o = { ...t };
     for (const k of ['date', 'time', 'timeOut', 'setup', 'notes', 'why']) o[k] = String(fd.get(k) || '').trim();
-    for (const k of ['entry', 'stop', 'target', 'exit', 'contracts', 'fees', 'risk', 'pnl']) o[k] = num(fd.get(k));
+    for (const k of NUMS) o[k] = num(fd.get(k));
     o.instrument = chipVals(f, 'inst')[0] || t.instrument || '';
-    o.pv = cfg.pv[o.instrument] ?? null;
+    o.pv = cfg.pv[o.instrument] ?? (o.instrument === t.instrument ? t.pv ?? null : null); // an instrument since removed from the profile keeps its $ value
     for (const k of ['session', 'bias', 'grade', 'htf', 'ltf']) o[k] = segVal(f, k);
     for (const k of ['conf', 'focus', 'setupRating']) o[k] = +segVal(f, k) || null;
     o.model = chipVals(f, 'model'); o.mistakes = chipVals(f, 'mistakes');
@@ -269,7 +270,7 @@ function mountForm(L, body, t, imgs, done) {
     if (el.closest('[data-seg="session"]')) sesTouched = true;
     if ((el.name === 'date' || el.name === 'time') && !sesTouched) {
       const s = sessionAt(f.date.value, f.time.value);
-      $$('[data-seg="session"] button', f).forEach(b => b.classList.toggle('on', b.dataset.v === s));
+      $$('[data-seg="session"] button', f).forEach(b => { b.classList.toggle('on', b.dataset.v === s); b.setAttribute('aria-checked', b.dataset.v === s); });
     }
     if (g?.classList.contains('rate')) $('#rv-' + g.dataset.seg, f).textContent = segVal(f, g.dataset.seg) || '–';
     if (el.closest('[data-chips="setupq"]')) f.setup.value = chipVals(f, 'setupq')[0] || '';
@@ -304,6 +305,8 @@ function mountForm(L, body, t, imgs, done) {
     if (busy) return;
     const o = read();
     if (!/^\d{4}-\d\d-\d\d$/.test(o.date)) return toast('Pick a date', { err: true });
+    const odd = NUMS.find(k => f[k].value.trim() && num(f[k].value) == null);
+    if (odd) { f[odd].focus(); return toast(`“${f[odd].value.trim()}” is not a number`, { err: true }); } // saving would drop it without a word
     if (o.entry != null && o.entry === o.stop) return toast('Stop can’t equal entry', { err: true });
     o.imgIds = imgs.map(i => i.id);
     busy = true;
@@ -333,7 +336,7 @@ export function viewer(imgs, i = 0, { onDraw } = {}) {
   $('#zi', L.el).onclick = () => pz?.zoom(1.5); $('#zo', L.el).onclick = () => pz?.zoom(1 / 1.5); $('#zf', L.el).onclick = () => pz?.fit();
   if (imgs.length > 1) { $('#vp', L.el).onclick = () => show(i - 1); $('#vn', L.el).onclick = () => show(i + 1); }
   if (onDraw) $('#vd', L.el).onclick = async () => { if (await onDraw(imgs[i])) show(i); };
-  const key = e => { if (e.key === 'ArrowLeft') show(i - 1); if (e.key === 'ArrowRight') show(i + 1); };
+  const key = e => { if (topLayer() !== L) return; if (e.key === 'ArrowLeft') show(i - 1); if (e.key === 'ArrowRight') show(i + 1); };
   addEventListener('keydown', key);
   L.onClose = () => { removeEventListener('keydown', key); pz?.stop(); };
   show(i);

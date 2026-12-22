@@ -4,7 +4,7 @@ import { S, cfg, saveDay, saveNote } from './db.js';
 import { $, $$, esc, fR, f$, pct, tone, icon, seg, segVal, chips, chipVals, sheet, today, dateLabel, relDay, MOODS, toast, initials } from './ui.js';
 import { tradeItem, hasPlan, hasReview, catColor, firstLine } from './parts.js';
 
-let mode = 'days', sel = today(), month = sel.slice(0, 7);
+let mode = 'days', sel = today(), month = sel.slice(0, 7), seen = sel; // seen: the day it was when the page was last open
 const live = () => S.trades.filter(t => t.test !== 'back'); // backtests never count in the journal
 const dayStats = d => stats(live().filter(t => t.date === d));
 const segT = (...a) => seg(...a).replace('data-seg=', 'data-toggle data-seg=');
@@ -94,18 +94,19 @@ export function openWeek(mon) {
     </div>`);
   let timer;
   const save = async () => {
+    clearTimeout(timer); timer = 0;
     $$('[data-k]', body).forEach(el => (w[el.dataset.k] = el.value));
     w.rating = +segVal(body, 'rating') || null;
-    try { await saveNote({ ...w }); $('#wsv', body).textContent = 'Saved'; } catch (e) { toast('Could not save: ' + e.message, { err: true }); }
+    try { await saveNote(w); $('#wsv', body).textContent = 'Saved'; } catch (e) { toast('Could not save: ' + e.message, { err: true }); }
   };
   body.addEventListener('input', () => { $('#wsv', body).textContent = 'Saving…'; clearTimeout(timer); timer = setTimeout(save, 400); });
-  L.onClose = () => { if (timer) { clearTimeout(timer); save(); } };
+  L.onClose = () => { if (timer) save(); };
 }
 function weeksView() {
   const mons = new Set([mondayOf(today()), ...live().map(t => mondayOf(t.date)), ...S.notes.filter(n => n.kind === 'week').map(n => n.week)]);
   return [...mons].sort().reverse().map(m => {
     const ts = live().filter(t => t.date >= m && t.date <= addDays(m, 6)), s = stats(ts), wn = S.notes.find(n => n.id === 'week-' + m);
-    const bars = [...Array(5)].map((_, i) => stats(ts.filter(t => t.date === addDays(m, i))).totR), mx = Math.max(0.5, ...bars.map(Math.abs));
+    const bars = [...Array(7)].map((_, i) => stats(ts.filter(t => t.date === addDays(m, i))).totR).filter((b, i) => i < 5 || b), mx = Math.max(0.5, ...bars.map(Math.abs));
     return `<button class="card li" style="margin:0 0 10px;width:100%;padding:14px 16px" data-week="${m}">
       <span class="li-m"><div class="li-t">Week of ${dateLabel(m, { day: 'numeric', month: 'short', year: 'numeric' })}</div>
         <div class="li-s">${s.n} trades · ${pct(s.win)} win · rules ${pct(s.rules)}${wn?.focus ? ' · focus: ' + esc(wn.focus) : ''}</div></span>
@@ -129,12 +130,13 @@ async function flush(d) {
   const p = pending; pending = {};
   if (!Object.keys(p).length) return;
   try { await saveDay(d, p); const sv = $('#dsv'); if (sv) { sv.textContent = 'Saved · ' + new Date().toTimeString().slice(0, 5); sv.classList.add('on'); setTimeout(() => sv.classList.remove('on'), 900); } }
-  catch (e) { toast('Could not save: ' + e.message, { err: true }); }
+  catch (e) { if (d === sel) pending = { ...p, ...pending }; toast('Could not save: ' + e.message, { err: true }); } // kept for the next try
 }
 
 export default {
   render(el, params) {
     root = el;
+    if (seen !== today()) { if (sel === seen) { sel = today(); month = sel.slice(0, 7); } seen = today(); } // the app stayed open past midnight
     if (params.sub === 'weeks') mode = 'weeks';
     else if (/^\d{4}-\d\d-\d\d$/.test(params.sub || '')) { mode = 'days'; sel = params.sub; month = sel.slice(0, 7); }
     draw();
@@ -170,4 +172,4 @@ export default {
   },
   destroy() { flushNow(); },
 };
-function flushNow() { if (timer) { clearTimeout(timer); timer = null; flush(sel); } }
+function flushNow() { clearTimeout(timer); timer = null; flush(sel); }
