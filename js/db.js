@@ -2,7 +2,7 @@
 import { chrono, rOf, usdOf, riskOf, dirOf, stopPts, minutesBetween, ymd, addDays, orphans, READY } from './core.js';
 
 // ---------- settings (small, sync access → localStorage) ----------
-export const WIDGETS = ['hello', 'hero', 'perf', 'curve', 'mind', 'insight', 'days', 'market', 'cal', 'split', 'heat', 'spread', 'week', 'world', 'live', 'recent'];
+export const WIDGETS = ['hello', 'hero', 'perf', 'habits', 'curve', 'mind', 'insight', 'days', 'market', 'cal', 'split', 'heat', 'spread', 'week', 'world', 'live', 'recent'];
 const DEF = {
   name: '', account: null, riskPct: 1, maxRiskPct: 2, dailyLossR: 2, maxTrades: 3, riskUsd: null,
   pv: { NQ: 20, MNQ: 2, USTEC: 1 },
@@ -57,10 +57,10 @@ export const instruments = () => Object.keys(cfg.pv);
 // ---------- IndexedDB ----------
 let dbp;
 const open = () => (dbp ??= new Promise((res, rej) => {
-  const r = indexedDB.open('terminal-journal', 2);
+  const r = indexedDB.open('terminal-journal', 3);
   r.onupgradeneeded = () => {
     const d = r.result;
-    for (const [s, k] of [['trades', 'id'], ['days', 'date'], ['imgs', 'id'], ['notes', 'id']])
+    for (const [s, k] of [['trades', 'id'], ['days', 'date'], ['imgs', 'id'], ['notes', 'id'], ['habits', 'id'], ['hlog', 'date']])
       if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: k });
   };
   r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); };
@@ -80,18 +80,19 @@ export const putImg = (id, data, extra = {}) => tx('imgs', 'readwrite', o => o.p
 export const delImg = id => tx('imgs', 'readwrite', o => o.delete(id));
 
 // ---------- state ----------
-export const S = { trades: [], days: {}, notes: [], ready: false };
+export const S = { trades: [], days: {}, notes: [], habits: [], hlog: {}, ready: false };
 const listeners = new Set();
 export const onChange = f => (listeners.add(f), () => listeners.delete(f));
 const changed = () => listeners.forEach(f => f());
 
 export async function load() {
-  const [t, d, n] = await Promise.all([all('trades'), all('days'), all('notes')]);
+  const [t, d, n, h, l] = await Promise.all(['trades', 'days', 'notes', 'habits', 'hlog'].map(all));
   // v1 saved no timestamps: date old records by their own day, so forms open them as saved and feeds date them right
   for (const x of [...t, ...d]) x.updated ??= new Date(x.date + 'T12:00').getTime() || 1;
   S.trades = t.sort(chrono).reverse(); fillRisk();
   S.days = Object.fromEntries(d.map(x => [x.date, x]));
   S.notes = n.sort(newest);
+  S.habits = h.sort(byOrder); S.hlog = Object.fromEntries(l.map(x => [x.date, x]));
   S.ready = true;
 }
 const newest = (a, b) => (b.updated || 0) - (a.updated || 0);
@@ -159,10 +160,38 @@ export async function deleteNote(id) {
   return n ? () => saveNote(n, true) : null;
 }
 
+// ---------- habits: what you track (habits), and one record a day with what happened (hlog: v value, skip, mini, note, at) ----------
+const byOrder = (a, b) => a.order - b.order || a.created.localeCompare(b.created);
+export async function saveHabits(list) {
+  for (const h of list) { h.updated = Date.now(); h.order ??= Math.max(-1, ...S.habits.map(x => x.order)) + 1; }
+  await tx('habits', 'readwrite', o => list.forEach(h => o.put(h)));
+  const ids = new Set(list.map(h => h.id));
+  S.habits = S.habits.filter(h => !ids.has(h.id)).concat(list).sort(byOrder); changed();
+}
+const PARTS = ['v', 'skip', 'mini', 'note', 'at'];
+// Change some days in one go. edit(day) gets a copy and changes it; days left empty are removed.
+export async function editLog(dates, edit, quiet) {
+  const next = dates.map(date => { const L = structuredClone(S.hlog[date] || { date }); for (const p of PARTS) L[p] ??= {}; edit(L); for (const p of PARTS) if (!Object.keys(L[p]).length) delete L[p]; return L; });
+  await tx('hlog', 'readwrite', o => next.forEach(L => (Object.keys(L).length > 1 ? o.put(L) : o.delete(L.date))));
+  for (const L of next) if (Object.keys(L).length > 1) S.hlog[L.date] = L; else delete S.hlog[L.date];
+  if (!quiet) changed();
+}
+// Removes habits and everything logged for them (or only what was logged). Returns an undo that puts it all back.
+export async function wipeHabits(ids, keep = false) {
+  const gone = S.habits.filter(h => ids.includes(h.id)), days = Object.values(S.hlog).filter(L => PARTS.some(p => ids.some(id => L[p] && id in L[p]))).map(L => structuredClone(L));
+  if (!keep) { await tx('habits', 'readwrite', o => ids.forEach(id => o.delete(id))); S.habits = S.habits.filter(h => !ids.includes(h.id)); }
+  await editLog(days.map(L => L.date), L => PARTS.forEach(p => ids.forEach(id => delete L[p][id])));
+  return async () => {
+    const back = new Map(days.map(L => [L.date, L])); // only these habits' entries: anything logged since stays
+    await editLog([...back.keys()], L => PARTS.forEach(p => ids.forEach(id => { const o = back.get(L.date)[p]; if (o && id in o) L[p][id] = o[id]; })), true);
+    if (keep) changed(); else await saveHabits(gone);
+  };
+}
+
 // ---------- backup ----------
 export async function exportJSON() {
-  const [trades, days, imgs, notes] = await Promise.all([all('trades'), all('days'), all('imgs'), all('notes')]);
-  download(`terminal-journal-${ymd(new Date())}.json`, JSON.stringify({ app: 'terminal-journal', v: 3, at: new Date().toISOString(), cfg, trades, days, imgs, notes }), 'application/json');
+  const [trades, days, imgs, notes, habits, hlog] = await Promise.all(['trades', 'days', 'imgs', 'notes', 'habits', 'hlog'].map(all));
+  download(`terminal-journal-${ymd(new Date())}.json`, JSON.stringify({ app: 'terminal-journal', v: 3, at: new Date().toISOString(), cfg, trades, days, imgs, notes, habits, hlog }), 'application/json');
 }
 // A trade's charts, as copies: drawing on one mustn't change what is stored until it's saved.
 export const loadImgs = async t => (await Promise.all((t.imgIds || []).map(getImg))).filter(Boolean).map(im => ({ ...im }));
@@ -224,8 +253,18 @@ export async function importJSON(text) {
   const imgs = (d.imgs || []).filter(x => typeof x?.id === 'string' && DATA_URL.test(x.data))
     .map(x => ({ id: x.id.slice(0, 40), data: x.data, tf: str(x.tf, 20), // a drawing comes back editable; the editor checks each shape before drawing it
       ...(DATA_URL.test(x.orig) && Array.isArray(x.strokes) && { orig: x.orig, strokes: x.strokes.slice(0, 5000), ...(x.crop && typeof x.crop === 'object' && { crop: { x: n(x.crop.x), y: n(x.crop.y), w: n(x.crop.w), h: n(x.crop.h) } }) }) }));
-  await tx(['trades', 'days', 'notes', 'imgs'], 'readwrite', (a, b, c, e) => {
-    trades.forEach(x => a.put(x)); days.forEach(x => b.put(x)); notes.forEach(x => c.put(x)); imgs.forEach(x => e.put(x));
+  const one = (v, list) => (list.includes(v) ? v : list[0]), within = (v, lo, hi, or) => (n(v) != null ? Math.min(hi, Math.max(lo, v)) : or);
+  const habits = (Array.isArray(d.habits) ? d.habits : []).filter(x => typeof x?.id === 'string' && /^[a-z0-9]{1,40}$/i.test(x.id) && isDate(x.created)).slice(0, 500).map((x, i) => ({
+    id: x.id, name: str(x.name, 80) || 'Habit', icon: /^([a-z0-9-]{1,40}|e:.{1,12})$/su.test(x.icon) ? x.icon : 'star', color: /^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#2fe6a0', cat: str(x.cat, 30),
+    kind: one(x.kind, ['check', 'count', 'time', 'avoid']), auto: str(x.auto, 12), goal: within(x.goal, 0, 1e6, 1), unit: str(x.unit, 16), step: within(x.step, 0.01, 1e5, 1), freq: one(x.freq, ['daily', 'days', 'trading', 'week', 'every']),
+    days: (Array.isArray(x.days) ? x.days : []).filter(v => Number.isInteger(v) && v >= 0 && v < 7), n: Math.round(within(x.n, 1, 60, 1)), part: one(x.part, ['any', 'morning', 'day', 'evening']), time: /^\d\d:\d\d$/.test(x.time) ? x.time : '',
+    why: str(x.why, 500), cue: str(x.cue, 300), mini: str(x.mini, 200), w: Math.round(within(x.w, 1, 3, 1)), created: x.created < '2000-01-01' ? '2000-01-01' : x.created, archived: isDate(x.archived) ? x.archived : '',
+    paused: (Array.isArray(x.paused) ? x.paused : []).filter(p => Array.isArray(p) && isDate(p[0])).map(p => [p[0], isDate(p[1]) ? p[1] : '']).slice(0, 200), order: n(x.order) ?? i, updated: n(x.updated),
+  }));
+  const pick = (o, f) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => /^[a-z0-9]{1,40}$/i.test(k)).map(([k, v]) => [k, f(v)]).filter(x => x[1] != null).slice(0, 500));
+  const hlog = (Array.isArray(d.hlog) ? d.hlog : []).filter(x => isDate(x?.date)).map(x => { const L = { date: x.date, v: pick(x.v, n), skip: pick(x.skip, v => str(v, 80)), mini: pick(x.mini, v => (v ? 1 : null)), note: pick(x.note, v => str(v, 2000) || null), at: pick(x.at, n) }; for (const p of PARTS) if (!Object.keys(L[p]).length) delete L[p]; return L; }).filter(L => Object.keys(L).length > 1);
+  await tx(['trades', 'days', 'notes', 'imgs', 'habits', 'hlog'], 'readwrite', (a, b, c, e, f, g) => {
+    trades.forEach(x => a.put(x)); days.forEach(x => b.put(x)); notes.forEach(x => c.put(x)); imgs.forEach(x => e.put(x)); habits.forEach(x => f.put(x)); hlog.forEach(x => g.put(x));
   });
   if (d.cfg && typeof d.cfg === 'object') {
     for (const k of ['setups', 'model', 'mistakes', 'emotions', 'hurt', 'routine', 'intents', 'categories']) if (Array.isArray(d.cfg[k])) cfg[k] = arr(d.cfg[k]);
@@ -263,7 +302,7 @@ export async function importJSON(text) {
     saveCfg();
   }
   await load(); changed();
-  return { trades: trades.length, days: days.length, notes: notes.length, imgs: imgs.length };
+  return { trades: trades.length, days: days.length, notes: notes.length, imgs: imgs.length, habits: habits.length };
 }
 
 export async function storageInfo() {

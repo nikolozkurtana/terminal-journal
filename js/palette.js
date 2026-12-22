@@ -24,6 +24,10 @@ const commands = act => [
   { ic: 'book', t: 'Study room', s: 'Notes, focus timer, sounds', k: '8', run: go(act, 'study') },
   { ic: 'map', t: 'Notes map', k: '9', run: go(act, 'map') },
   { ic: 'flask', t: 'Backtest', s: 'Demo accounts, kept out of your live stats', k: '0', run: go(act, 'backtest') },
+  { ic: 'habits', t: 'Habits', s: 'Today, board, analytics', k: 'H', run: go(act, 'habits') },
+  { ic: 'plus', t: 'New habit', s: 'Ready-made ones, or your own', run: () => act('new-habit') },
+  { ic: 'stats', t: 'Discipline analytics', s: 'Score, streaks, a year at a glance', run: go(act, 'habits/stats') },
+  { ic: 'orbit', t: 'Black hole themes', s: 'Twelve looks for the whole app', run: () => act('looks') },
   { ic: 'brain', t: 'Ask AI about my journal', s: 'Gemini finds the patterns in your stats and notes', run: go(act, 'stats/report') },
   { ic: 'calc', t: 'Risk calculator', s: 'Contracts for your stop and risk', run: () => act('calc') },
   { ic: 'upload', t: 'Import trades', s: 'A CSV, or the report MT4 / MT5 saves', run: () => act('import') },
@@ -48,6 +52,7 @@ function records(act) {
       hay: [t.instrument, t.session, t.notes, t.why, t.date, dateLabel(t.date), t.grade, ...(t.mistakes || []), ...(t.model || []), ...(t.emotions || [])].join(' '),
       at: t.updated || 0, run: () => act('trade', { id: t.id }) });
   }
+  for (const h of S.habits) out.push({ g: 'Habits', ic: 'habits', t: h.name, s: [h.cat, h.archived && 'Archived'].filter(Boolean).join(' · '), hay: [h.why, h.cue, 'habit'].join(' '), at: h.updated || 0, run: () => act('habit', { id: h.id }) });
   for (const n of S.notes) out.push(n.kind === 'week'
     ? { g: 'Weekly reviews', ic: 'calendar', t: n.title || 'Week', s: n.focus ? 'Focus: ' + n.focus : '', hay: [n.best, n.worst, n.patterns].join(' '), at: n.updated || 0, run: () => act('week', { week: n.week }) }
     : { g: 'Notes', ic: 'note', t: n.title || firstLine(notePlain(n.body), 60) || 'Untitled', s: [n.cat, ...(n.tags || []).map(x => '#' + x)].filter(Boolean).join(' · '), hay: notePlain(n.body), at: n.updated || 0, run: () => act('note', { id: n.id }) });
@@ -60,7 +65,7 @@ function records(act) {
 
 export function openPalette(act) {
   const L = pushLayer(`<div class="scrim" data-close></div><div class="pal" role="dialog" aria-label="Search">
-    <div class="pal-i">${icon('search', 18)}<input id="pq" placeholder="Search trades, notes, days, or a command…" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Search">
+    <div class="pal-i">${icon('search', 18)}<input id="pq" placeholder="Search trades, notes, habits, days, or a command…" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Search">
       <kbd class="only-d">Esc</kbd></div><div class="pal-r" role="listbox" id="pr"></div>
     <div class="pal-f"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Ctrl K</kbd> toggle</span></div></div>`, { cls: 'pal-l' });
   const inp = $('#pq', L.el), box = $('#pr', L.el), cmds = commands(act), recs = records(act);
@@ -77,7 +82,7 @@ export function openPalette(act) {
     } else {
       groups.push(['Commands', cmds.filter(c => words.every(w => `${c.t} ${c.s || ''}`.toLowerCase().includes(w))).slice(0, 4)]);
       const inTitle = it => words.every(w => it.t.toLowerCase().includes(w)), found = recs.filter(hit).sort((a, b) => inTitle(b) - inTitle(a)); // a match in the title comes first
-      for (const g of ['Trades', 'Notes', 'Journal days', 'Weekly reviews']) groups.push([g, found.filter(r => r.g === g).slice(0, 6)]);
+      for (const g of ['Habits', 'Trades', 'Notes', 'Journal days', 'Weekly reviews']) groups.push([g, found.filter(r => r.g === g).slice(0, 6)]);
     }
     flat = [];
     box.innerHTML = groups.filter(([, its]) => its.length).map(([g, its]) => `<div class="pal-g">${g}</div>` + its.map(it => {

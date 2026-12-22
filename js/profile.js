@@ -1,4 +1,5 @@
 // Profile (replaces settings): rank, account & risk, instruments, your lists, data, install.
+import { habitXp } from './habitlog.js';
 import { S, cfg, saveCfg, saveTrades, exportJSON, exportCSV, importJSON, storageInfo, fillRisk } from './db.js';
 import { progress, RANKS } from './core.js';
 import { applyLooks } from './looks.js';
@@ -43,7 +44,7 @@ export function openProfile() {
   const { L, body } = sheet('');
   let timer;
   const draw = () => {
-    const live = S.trades.filter(t => t.test !== 'back'), first = live.at(-1)?.date, p = progress({ trades: S.trades, days: S.days, notes: S.notes, study: cfg.study.min });
+    const live = S.trades.filter(t => t.test !== 'back'), first = live.at(-1)?.date, p = progress({ trades: S.trades, days: S.days, notes: S.notes, study: cfg.study.min, hab: habitXp() });
     body.innerHTML = `<div class="sheet-h"><button class="btn sm" data-close>${icon('left', 14)} Done</button><b>Profile</b><span class="saved" id="psv">Changes save automatically</span></div>
     <div class="sheet-b">
       <div class="pf-top"><span class="av lg" id="pav">${esc(initials(cfg.name))}</span><div style="flex:1;min-width:0">
@@ -130,8 +131,8 @@ export function openProfile() {
   body.addEventListener('change', async e => {
     if (e.target.id !== 'pr' || !e.target.files[0]) return;
     const file = e.target.files[0]; e.target.value = '';
-    if (!confirm(`Restore “${file.name}”?\n\nIts trades, days and notes are added to this journal. Items that already exist here are replaced by the backup’s version.`)) return;
-    try { const n = await importJSON(await file.text()); clearTimeout(timer); timer = null; draw(); applyLooks(); toast(`Restored ${plural(n.trades, 'trade')}, ${plural(n.days, 'day')}, ${plural(n.notes, 'note')}`); }
+    if (!confirm(`Restore “${file.name}”?\n\nIts trades, days, notes and habits are added to this journal. Items that already exist here are replaced by the backup’s version.`)) return;
+    try { const n = await importJSON(await file.text()); clearTimeout(timer); timer = null; draw(); applyLooks(); toast(`Restored ${plural(n.trades, 'trade')}, ${plural(n.days, 'day')}, ${plural(n.notes, 'note')}${n.habits ? `, ${plural(n.habits, 'habit')}` : ''}`); }
     catch (err) { toast(err.message, { err: true }); }
   });
   body.addEventListener('click', async e => {

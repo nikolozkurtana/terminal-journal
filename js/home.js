@@ -5,6 +5,9 @@ import { $, esc, fR, fu, uv, pct, plural, tone, icon, kpi, gauge, donut, spark, 
 import { tradeItem, greet, gmt } from './parts.js';
 import { cal, nextRed } from './markets.js';
 import { mountWorld } from './world.js';
+import { track, habitXp, habitOf, toggle, bump, startTimer, stopTimer, timer } from './habitlog.js';
+import { ring, swap, since } from './habitview.js';
+import { hico } from './habiticons.js';
 import { distro } from './stats.js';
 import { patternCard } from './insight.js';
 
@@ -19,7 +22,7 @@ const open = (ws, tz) => ws.filter(([f]) => !['Sat', 'Sun'].includes(weekday(f, 
 // ---------- widgets ----------
 function hello() {
   const g = greet(), td = today(), D = S.days[sessionDay()] || {}, rf = nextRed(), sc = readiness(D.ready), on = D.live && !D.ended;
-  const p = progress({ trades: S.trades, days: S.days, notes: S.notes, study: cfg.study.min });
+  const p = progress({ trades: S.trades, days: S.days, notes: S.notes, study: cfg.study.min, hab: habitXp() });
   const st = dayStreak(new Set([...live().map(t => t.date), ...Object.values(S.days).filter(d => hasPlan(d) || d.grade || d.lesson).map(d => d.date)]), td), lost = live().filter(noRisk).length;
   const chips = [
     on ? `<a class="sc green" href="#/session">${icon('play', 12)} Session live <small id="hl-el">${elapsed(Date.now() - D.live)}</small></a>`
@@ -178,11 +181,24 @@ function liveVs() {
 const recent = () => `<div class="card">${head('var(--pink)', 'Recent trades', '', more('trades', 'All trades'))}${live().slice(0, 6).map(t => tradeItem(t)).join('') || '<p class="empty">No trades yet. Press N to log one.</p>'}</div>`;
 
 const stands = () => patternCard(live(), { max: 3, head: head('var(--violet)', 'What stands out', 'Patterns in your own trades, checked against luck', more('stats', 'Analytics')) });
-const DEFS = { insight: ['', stands], hello: ['', hello], hero: ['', hero], perf: ['', perf], curve: ['w8', curve], mind: ['w4', mind], days: ['', days], market: ['', market], cal: ['w6', calW],
+const DEFS = { habits: ['', habitsW], insight: ['', stands], hello: ['', hello], hero: ['', hero], perf: ['', perf], curve: ['w8', curve], mind: ['w4', mind], days: ['', days], market: ['', market], cal: ['w6', calW],
   split: ['w6', split], heat: ['w7', heatW], spread: ['w5', spread], week: ['w5', week], world: ['w7', world], live: ['w5', liveVs], recent: ['w7', recent] };
-export const NAMES = { insight: 'What stands out', hello: 'Greeting and status', hero: 'Total P&L', perf: 'Performance cards', curve: 'Equity curve', mind: 'Mindset', days: 'Daily results', market: 'Session timeline',
+export const NAMES = { habits: 'Habits today', insight: 'What stands out', hello: 'Greeting and status', hero: 'Total P&L', perf: 'Performance cards', curve: 'Equity curve', mind: 'Mindset', days: 'Daily results', market: 'Session timeline',
   cal: 'Month heatmap', split: 'Wins and setups', heat: 'Weekday × session', spread: 'Result spread', week: 'This week', world: 'World sessions', live: 'Live vs backtest', recent: 'Recent trades' };
 const safe = w => { try { return DEFS[w][1](); } catch (e) { console.error(e); return `<div class="card"><p class="empty">${esc(NAMES[w])} hit an error: ${esc(e.message)}</p></div>`; } };
+
+// Today's habits, one tap each. A count goes up a step, a time starts its timer.
+function habitsW() {
+  if (!S.habits.length) return `<div class="card hx-inv"><span class="hx-ic" style="--c:var(--ac)">${icon('habits', 20)}</span><div><b>Track your daily habits</b><p>Streaks, a discipline score, and what it does for your trading.</p></div><a class="btn sm" href="#/habits">Set it up</a></div>`;
+  const T = track(), td = today(), D = T.day(td), t = timer(), due = T.live.filter(h => ['open', 'done', 'miss', 'mini', 'extra', 'free'].includes(T.state(h, td).s)), rank = h => ({ open: 0, free: 1 }[T.state(h, td).s] ?? 2), list = due.sort((a, b) => rank(a) - rank(b)), left = list.filter(h => T.state(h, td).s === 'open').length;
+  return `<div class="card"><div class="card-h"><div><h3>${dot('var(--ac)')}Habits</h3><p>${!D.n ? 'Nothing due today' : D.perfect ? 'Perfect day' : `${left} left · ${D.done} of ${D.n} done`}</p></div>${more('habits', 'All habits')}</div>
+    <div class="hx-w">${ring('w-hero', D.score || 0, 'var(--ac)', 76, `<b>${D.score == null ? '—' : Math.round(D.score * 100)}</b>`, 'glow')}<div class="hx-wl">${list.slice(0, 12).map(h => { const st = T.state(h, td), run = t?.id === h.id, on = ['done', 'extra', 'mini'].includes(st.s); return `<button type="button" class="s-${st.s} ${run ? 'run' : ''}" data-hw="${h.id}" style="--c:${h.color}" aria-pressed="${on}" data-tip="${esc(h.auto ? 'Fills itself in from your journal' : since(h, T.streak(h)))}">${ring('w-' + h.id, st.p, h.color, 34, on ? icon('check', 14, 2.6) : hico(h.icon, 15))}<span>${esc(h.name)}${h.kind === 'count' && !on ? `<small>${st.v || 0}/${h.goal}</small>` : run ? '<small>running</small>' : ''}</span></button>`; }).join('')}${list.length > 12 ? `<a class="btn sm ghost" href="#/habits">+${list.length - 12}</a>` : ''}</div></div></div>`;
+}
+async function tapHabit(b) {
+  const h = habitOf(b.dataset.hw), td = today(), st = track().state(h, td), on = st.s === 'done' || st.s === 'extra';
+  if (h.kind === 'time' && !h.auto && !on) return timer()?.id === h.id ? stopTimer(b) : startTimer(h);
+  return h.kind === 'count' && !on ? bump(h, td, h.step || 1, b) : toggle(h, td, b);
+}
 
 // ---------- page ----------
 let root = null, iv = 0, n = 0, stopWorld = null;
@@ -212,6 +228,7 @@ function render(el) {
     $('[data-w="hero"]', el).innerHTML = safe('hero');
   });
   el.addEventListener('click', e => {
+    const hb = e.target.closest('[data-hw]'); if (hb) return tapHabit(hb);
     if (!e.target.closest('#w-globe')) return;
     cfg.globe = !cfg.globe; saveCfg();
     $('[data-w="world"]', el).innerHTML = safe('world'); mountW('world');
@@ -223,9 +240,10 @@ function render(el) {
     if (rf) r.textContent = countdown(rf.at - Date.now());
     if (++n % 30 === 0) placeNow();
   }, 1000);
-  addEventListener('resize', placeNow);
+  addEventListener('resize', placeNow); addEventListener('htimer', habitsDraw);
 }
-function destroy() { clearInterval(iv); stopWorld?.(); stopWorld = null; removeEventListener('resize', placeNow); root = null; }
+const habitsDraw = () => { const w = root && $('[data-w="habits"]', root); if (w) swap(w, safe('habits')); };
+function destroy() { clearInterval(iv); stopWorld?.(); stopWorld = null; removeEventListener('resize', placeNow); removeEventListener('htimer', habitsDraw); root = null; }
 
 export function customize() {
   const { body } = sheet(`<div class="sheet-h"><b>Customize dashboard</b><button class="btn sm" data-close>Done</button></div><div class="sheet-b" id="cz"></div>`, { cls: 'narrow' });

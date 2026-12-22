@@ -295,16 +295,18 @@ const ACH = [
   ['sniper', 'Sniper', 'Take 5 A+ trades', c => c.aplus >= 5], ['lab', 'Lab rat', 'Log 10 backtest trades', c => c.back >= 10],
   ['notes10', 'Librarian', 'Write 10 notes', c => c.notes >= 10], ['links', 'Constellation', 'Link notes together 3 times', c => c.links >= 3],
   ['streak5', 'Five in a row', 'Journal 5 days in a row', c => c.streak >= 5], ['study', 'Deep work', 'Study for 5 hours', c => c.study >= 300],
+  ['habit7', 'One good week', 'Keep a habit 7 days in a row', c => c.hab.best >= 7], ['habit30', 'Thirty days', 'Keep a habit 30 days in a row', c => c.hab.best >= 30],
+  ['habit66', 'Second nature', 'Keep a habit 66 days in a row', c => c.hab.best >= 66], ['flawless', 'Flawless week', '7 perfect habit days in a row', c => c.hab.perfectRun >= 7],
 ];
 const chronoAll = ts => ts.slice().sort(chrono);
-export function progress({ trades, days, notes, study = 0 }) {
+export function progress({ trades, days, notes, study = 0, hab = { done: 0, perfect: 0, perfectRun: 0, best: 0 } }) {
   const back = trades.filter(t => t.test === 'back').length;
   trades = trades.filter(t => t.test !== 'back'); // backtests earn their own badge, nothing else
   const ds = Object.values(days), wk = notes.filter(n => n.kind === 'week'), ns = notes.filter(n => n.kind !== 'week');
   const plans = ds.filter(hasPlan).length, reviews = ds.filter(hasReview).length, rated = ds.filter(d => d.ready && Object.keys(d.ready).length).length;
   const links = ns.reduce((s, n) => s + linksIn(n.body).length, 0);
   const xp = trades.reduce((s, t) => s + 10 + (t.imgIds?.length ? 3 : 0) + (t.notes ? 2 : 0) + (t.rules !== false ? 3 : 0), 0)
-    + plans * 8 + reviews * 8 + rated * 5 + wk.length * 20 + ns.length * 5 + Math.floor(study / 5);
+    + plans * 8 + reviews * 8 + rated * 5 + wk.length * 20 + ns.length * 5 + Math.floor(study / 5) + hab.done + hab.perfect * 5;
   let ri = 0;
   while (ri < RANKS.length - 1 && xp >= RANKS[ri + 1][1]) ri++;
   const [name, from] = RANKS[ri], next = RANKS[ri + 1];
@@ -323,7 +325,7 @@ export function progress({ trades, days, notes, study = 0 }) {
     n: trades.length, plans, reviews, rated, weeks: wk.length, notes: ns.length, links, clean, streak, study,
     comeback: dv.some(([, v], i) => i && v > 0.05 && dv[i - 1][1] < -0.05),
     greenWeek: [...weeks.values()].some(w => w.n >= 3 && w.r > 0), best: Math.max(0, ...c.map(t => rOf(t) ?? 0)),
-    stops: trades.filter(t => t.exec?.stop === true).length, aplus: trades.filter(t => t.grade === 'A+').length, back,
+    stops: trades.filter(t => t.exec?.stop === true).length, aplus: trades.filter(t => t.grade === 'A+').length, back, hab,
   };
   return { xp, rank: name, ri, next: next?.[0] || null, pct: next ? (xp - from) / (next[1] - from) : 1, toNext: next ? next[1] - xp : 0,
     ach: ACH.map(([id, nm, desc, test]) => ({ id, name: nm, desc, on: !!test(f) })) };

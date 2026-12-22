@@ -164,7 +164,7 @@ function holes() {
   const L = cfg.look, on = L.bg === 'hole', id = holeId(), t = L.tune?.[id] || {}, th = holeTheme(), base = holeTheme(id, null), hx = (v, k) => t[k] || '#' + v.map(x => Math.round(Math.min(1, x) ** 0.6 * 255).toString(16).padStart(2, '0')).join('');
   return `<div class="lk-h"><div><b>Black hole</b><small>${on ? 'Behind every page, and on the notes map' : 'Pick one and the whole app moves in'}</small></div>${tog('hole', on)}</div>
     <div class="holes">${HOLES.map(x => `<button type="button" class="hole ${id === x.id ? (on ? 'on' : 'was') : ''}" data-hole="${x.id}" style="--c:${x.sun}"><img alt="" data-shot="${x.id}"><b>${x.name}</b><small>${x.sub}</small></button>`).join('')}</div>
-    ${on ? `<details class="lk-t" ${tuning ? 'open' : ''}><summary>${icon('sliders', 15)}<span>Tune ${esc(th.name)}</span>${Object.keys(t).length ? `<span class="btn sm ghost" id="lk-untune" role="button" tabindex="0">${icon('undo', 13)} Original</span>` : ''}${icon('down', 15)}</summary>
+    ${on ? `<details class="lk-t" ${tuning ? 'open' : ''}><summary>${icon('sliders', 15)}<span>Tune ${esc(th.name)}</span><span class="btn sm ghost" id="lk-untune" ${Object.keys(t).length ? '' : 'hidden'} role="button" tabindex="0">${icon('undo', 13)} Original</span>${icon('down', 15)}</summary>
       <div class="lk-cs"><label><input type="color" data-tc="disk" value="${hx(base.heat[1], 'disk')}"><span>Disk colour</span></label><label><input type="color" data-tc="sky" value="${hx(base.sky[0].map(v => v * 3), 'sky')}"><span>Sky colour</span></label></div>
       ${TUNES.map(([k, l, lo, hi]) => `<label class="lk-r"><span>${l}</span><input type="range" class="rng" data-tr="${k}" min="${lo}" max="${hi}" step="${(hi - lo) / 100}" value="${th[k]}" style="--v:${(th[k] - lo) / (hi - lo) * 100}%"></label>`).join('')}</details>
     <label class="lk-r" style="margin-top:14px"><span>Darken behind text</span><input type="range" class="rng" id="lk-dim" min="0" max="1" step="0.05" value="${L.dim}" style="--v:${L.dim * 100}%"></label>
@@ -207,7 +207,7 @@ export function openLooks() {
     if (x.type === 'range') x.style.setProperty('--v', (x.value - x.min) / (x.max - x.min) * 100 + '%');
     if (x.id === 'lk-c') set({ accent: x.value }, true);
     else if (x.id === 'lk-dim') set({ dim: +x.value }, true);
-    else if (k) { clearTimeout(wait); wait = setTimeout(() => set({ tune: { ...cfg.look.tune, [id]: { ...cfg.look.tune?.[id], [k]: x.dataset.tc ? x.value : +x.value } } }, true), 60); }
+    else if (k) { $('#lk-untune', box).hidden = false; clearTimeout(wait); wait = setTimeout(() => set({ tune: { ...cfg.look.tune, [id]: { ...cfg.look.tune?.[id], [k]: x.dataset.tc ? x.value : +x.value } } }, true), 60); }
   });
   box.addEventListener('change', async e => {
     if (e.target.id === 'lk-c') { set({ accent: e.target.value }); return draw(); }

@@ -19,13 +19,17 @@ import { openTrade, tradeForm } from './trade.js';
 import { openNote } from './notes.js';
 import { openProfile, backup } from './profile.js';
 import { openPalette } from './palette.js';
+import habits from './habits.js';
+import { openHabit } from './habitview.js';
+import { newHabit } from './habitedit.js';
+import { habitTick } from './habitlog.js';
 import { shareWeek } from './share.js';
 import { openPattern, openSetup } from './insight.js';
 import { openFill } from './exits.js';
 
-const PAGES = { home, session, journal, trades, stats: analytics, markets, prop, study, map, backtest };
+const PAGES = { home, session, journal, trades, stats: analytics, markets, prop, study, map, backtest, habits };
 export const NAV = [['home', 'Dashboard', 'home'], ['session', 'Start session', 'play'], ['journal', 'Journal', 'journal'], ['trades', 'My trades', 'trades'],
-  ['stats', 'Analytics', 'stats'], ['markets', 'Markets', 'globe'], ['prop', 'Prop desk', 'building'], ['study', 'Study room', 'book'], ['map', 'Notes map', 'map'], ['backtest', 'Backtest', 'flask']];
+  ['stats', 'Analytics', 'stats'], ['markets', 'Markets', 'globe'], ['prop', 'Prop desk', 'building'], ['study', 'Study room', 'book'], ['map', 'Notes map', 'map'], ['backtest', 'Backtest', 'flask'], ['habits', 'Habits', 'habits']]; // keys 1 to 9 and 0 are the first ten, H is Habits
 let cur = null;
 const demoId = () => (cur?.name === 'backtest' ? current().id : ''); // on the Backtest page every "Log trade" logs to the account on show
 
@@ -80,6 +84,8 @@ function act(k, d = {}) {
     case 'new-note': return openNote(null, d.cat ? { cat: d.cat } : {});
     case 'trade': return openTrade(d.id);
     case 'note': return openNote(d.id);
+    case 'habit': return openHabit(d.id);
+    case 'new-habit': return newHabit();
     case 'notes': return openNote();
     case 'week': return openWeek(d.week || mondayOf(today()));
     case 'profile': return openProfile();
@@ -119,13 +125,14 @@ document.addEventListener('keydown', e => {
   else if (k === 'n' || k === 'N') { e.preventDefault(); act('new-trade'); }
   else if (k === 'u' || k === 'U') setUnit({ R: '$', $: '%', '%': 'R' }[cfg.unit] || 'R', true);
   else if (k === 'p' || k === 'P') setPriv(!cfg.priv);
+  else if (k === 'h' || k === 'H') nav('habits');
   else if (k >= '0' && k <= '9') nav(NAV[(+k + 9) % 10][0]); // 0 is the tenth page
 });
 
 // ---------- shell ----------
 function buildShell() {
   $('#top').innerHTML = `<a class="logo" href="#/home" aria-label="Terminal dashboard"><span class="acc">${icon('logo', 24, 1.7)}</span>Terminal</a>
-    <nav class="top-nav" aria-label="Pages">${NAV.map(([p, l, ic], i) => `<a href="#/${p}" data-p="${p}" data-tip="${l} · ${(i + 1) % 10}" aria-label="${l}">${icon(ic, 18)}</a>`).join('')}</nav>
+    <nav class="top-nav" aria-label="Pages">${NAV.map(([p, l, ic], i) => `<a href="#/${p}" data-p="${p}" data-tip="${l} · ${i > 9 ? l[0] : (i + 1) % 10}" aria-label="${l}">${icon(ic, 18)}</a>`).join('')}</nav>
     <div class="top-r"><button class="ib" data-act="palette" data-tip="Search · Ctrl K" aria-label="Search">${icon('search', 18)}</button>
       <button class="ib" id="tpv" data-act="priv" aria-label="Hide or show dollar amounts"></button>
       <button class="ib" data-act="looks" data-tip="Looks" aria-label="Looks">${icon('palette', 18)}</button>
@@ -157,7 +164,8 @@ function updateShell() {
 let lastDay = today();
 function tick() {
   const d = S.days[sessionDay()];
-  if (lastDay !== today()) { lastDay = today(); if (cur?.name === 'home') route(true); } // left open past midnight
+  habitTick();
+  if (lastDay !== today()) { lastDay = today(); if (cur?.name === 'home' || cur?.name === 'habits') route(true); } // left open past midnight
   if (d?.live && !d.ended) $('#livep').innerHTML = `<i></i>LIVE ${elapsed(Date.now() - d.live)}`;
   const rf = nextRed(), ms = rf ? rf.at - Date.now() : 0;
   $('#erf').textContent = rf && ms < 12 * 36e5 ? '· ' + countdown(ms).split(' ')[0] : '';

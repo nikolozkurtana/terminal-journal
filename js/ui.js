@@ -41,6 +41,7 @@ export const MOODS = ['😣', '😕', '😐', '🙂', '😎'];
 
 // ---------- icons (24px grid, stroke) ----------
 const P = {
+  habits: '<path d="M20.6 9.6A9 9 0 1 1 14.4 3.3"/><path d="m8.2 11.8 3.3 3.3L20.5 6"/>',
   home: '<path d="M3.5 10.5 12 3.5l8.5 7V20a1 1 0 0 1-1 1h-4.8v-6.2H9.3V21H4.5a1 1 0 0 1-1-1z"/>',
   journal: '<path d="M5 4.6A2.6 2.6 0 0 1 7.6 2H20v16.5H7.6A2.6 2.6 0 0 0 5 21.1z"/><path d="M5 21.1V4.6M9 7h7M9 10.5h5"/>',
   trades: '<path d="M7 2.5v4M7 17.5v4M17 3.5v5.5M17 15v5.5"/><rect x="4.8" y="6.5" width="4.4" height="11" rx="1.2"/><rect x="14.8" y="9" width="4.4" height="6" rx="1.2"/>',
@@ -183,7 +184,7 @@ export function toast(msg, { action, onAction, err = false, ms = 3200 } = {}) {
   t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
   $('#toasts').append(t);
   const kill = () => { t.style.transition = 'opacity .25s, transform .25s'; t.style.opacity = 0; t.style.transform = 'translateY(6px)'; setTimeout(() => t.remove(), 260); };
-  const timer = setTimeout(kill, action ? 6000 : ms);
+  const timer = setTimeout(kill, action ? Math.max(6000, ms) : ms);
   if (action) $('button', t).onclick = () => { clearTimeout(timer); kill(); onAction?.(); };
 }
 

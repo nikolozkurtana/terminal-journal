@@ -183,4 +183,40 @@ assert.deepStrictEqual([J.whatIf(wAll).size, [...J.whatIf(wAll, { stop: 1 })], [
 // Profit factor follows the unit: +8R on $1 of risk and -1R on $100 is a losing pair in dollars
 const pa = [{ date: '2026-01-05', pnl: 8, risk: 1 }, { date: '2026-01-06', pnl: -100, risk: 100 }];
 assert.deepStrictEqual([J.statsU(pa, J.rOf).pf, J.statsU(pa, J.usdOf).pf, J.statsU(pa, J.rOf).pf === J.stats(pa).pf, J.statsU([], J.rOf).pf, J.statsU(pa.slice(0, 1), J.rOf).pf], [8, 0.08, true, null, Infinity]);
+// Habits. 2026-01-05 is a Monday; "today" is Wednesday the 14th
+const HB = await import('./js/habitcore.js');
+const hab = (id, o = {}) => ({ id, name: id, kind: 'check', goal: 1, freq: 'daily', created: '2026-01-05', w: 1, ...o }), logs = o => Object.fromEntries(Object.entries(o).map(([d, v]) => ['2026-01-' + d, v]));
+const track = (habits, log, extra) => HB.tracker({ habits, log: logs(log), today: '2026-01-14', ...extra }), yes = id => ({ v: { [id]: 1 } });
+{ // a miss ends a streak, a skip and an unfinished today don't, the small version keeps it, half a goal doesn't
+  const h = hab('a'), T = track([h], { '05': yes('a'), '06': yes('a'), '08': yes('a'), '09': { skip: { a: 'ill' } }, 10: yes('a'), 11: { v: {}, mini: { a: 1 } }, 12: yes('a'), 13: yes('a') });
+  const s = T.streak(h); assert.deepStrictEqual([s.cur, s.best, T.state(h, '2026-01-07').s, T.state(h, '2026-01-09').s, T.state(h, '2026-01-14').s], [5, 5, 'miss', 'skip', 'open']);
+  assert.deepStrictEqual([T.rate(h, '2026-01-05', '2026-01-14').n, T.rate(h, '2026-01-05', '2026-01-14').kept, T.total(h)], [8, 7, 7]);
+  const w = hab('w', { kind: 'count', goal: 3 }), W = track([w], { 12: { v: { w: 1 } }, 13: { v: { w: 5 } } }); near(W.state(w, '2026-01-12').p, 1 / 3); assert.strictEqual(W.state(w, '2026-01-13').p, 1); assert.strictEqual(W.streak(w).cur, 1);
+}
+{ // avoid: kept unless a slip over the limit is logged, and a slip shows at once
+  const h = hab('s', { kind: 'avoid', goal: 1 }), T = track([h], { 10: { v: { s: 1 } }, 12: { v: { s: 2 } }, 14: { v: { s: 2 } } });
+  assert.deepStrictEqual(['2026-01-10', '2026-01-11', '2026-01-12', '2026-01-13', '2026-01-14'].map(d => T.state(h, d).s), ['done', 'done', 'miss', 'done', 'miss']); assert.strictEqual(T.streak(h).cur, 0);
+}
+{ // three times a week: free while there is slack, due when there is none, extra on top; weeks make the streak
+  const h = hab('g', { freq: 'week', n: 3 }), T = track([h], { '05': yes('g'), '06': yes('g'), '08': yes('g'), '09': yes('g'), 12: yes('g') });
+  assert.deepStrictEqual(['07', '09', '10', '13', '14'].map(d => T.state(h, '2026-01-' + d).s), ['free', 'extra', 'free', 'free', 'free']); assert.deepStrictEqual([T.streak(h).cur, T.streak(h).unit], [1, 'week']);
+  const M = track([h], {}); assert.deepStrictEqual(['05', '08', '09', '11'].map(d => M.state(h, '2026-01-' + d).s), ['free', 'free', 'miss', 'miss']); // none done: exactly three misses
+  const late = hab('l', { freq: 'week', n: 3, created: '2026-01-09' }); assert.strictEqual(track([late], {}).week(late, '2026-01-09').quota, 2); // a week that starts on Friday asks for less
+}
+{ // chosen days, every other day, pauses, archive; importance weighs the day's score; a perfect day needs all of it
+  const h = hab('d', { freq: 'days', days: [0, 2] }), e = hab('e', { freq: 'every', n: 2 }), p = hab('p', { paused: [['2026-01-06', '2026-01-08']], archived: '2026-01-10' }), T = track([h, e, p], { '06': yes('d') });
+  assert.deepStrictEqual(['05', '06', '07'].map(d => T.state(h, '2026-01-' + d).s), ['miss', 'extra', 'miss']); assert.deepStrictEqual(['05', '06', '07'].map(d => T.state(e, '2026-01-' + d).s), ['miss', 'off', 'miss']);
+  assert.deepStrictEqual(['05', '06', '08', '10'].map(d => T.state(p, '2026-01-' + d).s), ['miss', 'off', 'miss', 'off']); assert.strictEqual(T.live.length, 2);
+  const a = hab('a', { w: 3 }), b = hab('b'), Q = track([a, b], { 12: yes('a'), 13: { v: { a: 1, b: 1 } } }); near(Q.day('2026-01-12').score, 0.75); assert.deepStrictEqual([Q.day('2026-01-12').perfect, Q.day('2026-01-13').perfect, Q.perfect('2026-01-05').cur], [false, true, 1]);
+}
+{ // the journal answers for itself: no trades is no answer, a broken rule can't be mended later today
+  const t = (date, o = {}) => ({ date, pnl: 100, risk: 100, ...o }), auto = HB.autoFrom({ trades: [t('2026-01-12'), t('2026-01-13', { rules: false }), t('2026-01-14', { rules: false }), t('2026-01-09', { test: 'back', rules: false })], days: { '2026-01-12': { bias: 'Bullish' } }, study: { '2026-01-13': 30 } });
+  const r = hab('r', { auto: 'rules' }), pl = hab('p', { auto: 'plan' }), st = hab('s', { auto: 'study', kind: 'time', goal: 60 }), T = track([r, pl, st], {}, { auto });
+  assert.deepStrictEqual(['09', '12', '13', '14'].map(d => T.state(r, '2026-01-' + d).s), ['off', 'done', 'miss', 'miss']); assert.deepStrictEqual(['12', '13', '14'].map(d => T.state(pl, '2026-01-' + d).s), ['done', 'miss', 'open']); near(T.state(st, '2026-01-13').p, 0.5);
+}
+{ // strength: about half after two weeks, 95% after two months, and a miss only dents it
+  assert.deepStrictEqual([HB.range('1', '2026-01-02'), HB.range(undefined, '2026-01-02'), HB.range('2026-01-01', '2026-01-02').length], [[], [], 2]); // a bad date once froze the page
+  const all = (n, miss) => Object.fromEntries(HB.range('2026-01-01', J.addDays('2026-01-01', n - 1)).filter(d => d !== miss).map(d => [d, yes('a')])), S = (n, miss) => { const h = hab('a', { created: '2026-01-01' }); return HB.tracker({ habits: [h], log: all(n, miss), today: J.addDays('2026-01-01', n) }).strength(h); };
+  near(S(13), 0.5, 0.01); near(S(60), 0.96, 0.01); assert.ok(S(60, '2026-02-28') > 0.88);
+}
 console.log('all tests passed');

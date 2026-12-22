@@ -1,5 +1,6 @@
 // Mailbox: notes the app writes to you from your own journal (nothing is sent or received). Read ids live in cfg.mailRead.
 import { S, cfg, saveCfg } from './db.js';
+import { track, habitXp } from './habitlog.js';
 import { progress, mondayOf, addDays, hasPlan, dayStreak, rOf, isClosed } from './core.js';
 import { $, esc, icon, sheet, today, dateLabel, closeLayer, timeIn } from './ui.js';
 import { cal } from './markets.js';
@@ -13,6 +14,13 @@ export function messages() {
   const live = S.trades.filter(t => t.test !== 'back');
   add('v3', 'sparkle', 'Welcome to Terminal v3',
     'A new home: widgets you can rearrange, a Start session cockpit, Markets with a live calendar, a Prop desk, a Study room, share cards, Looks and this mailbox. Press Ctrl K to find anything.', 'data-act="customize"');
+  add('v4', 'habits', 'New: Habits', 'Track what you do every day: streaks, a score for your discipline, a year at a glance, and what it does for your trading. Some habits fill themselves in from your journal.', 'data-go="habits"');
+  add('v4-look', 'orbit', 'New: live inside the black hole', 'Open Looks and pick one of twelve black holes. It lives behind every page and on your notes map, and you can tune its colours.', 'data-act="looks"');
+  if (S.habits.length) {
+    const T = track(), D = T.day(td), left = T.live.filter(h => T.state(h, td).s === 'open');
+    if (new Date().getHours() >= 19 && left.length && D.n) add('hab-' + td, 'habits', `${left.length} habit${left.length > 1 ? 's' : ''} left today`, `${left.slice(0, 4).map(h => h.name).join(', ')}${left.length > 4 ? ' and more' : ''}. There is still time.`, 'data-go="habits"');
+    for (const h of T.live) { const s = T.streak(h), m = [7, 21, 30, 66, 100, 365].filter(x => s.cur >= x).pop(); if (m) add(`hab-${h.id}-${m}-${s.runs.at(-1).from}`, 'flame', `${h.name}: ${m} ${s.unit}s in a row`, s.cur > m ? `You are at ${s.cur} now.` : 'Keep it going.', 'data-go="habits"'); }
+  }
   if (S.trades.length >= 5 && Date.now() - (cfg.lastBackup || 0) > 14 * 864e5)
     add('backup-' + mondayOf(td), 'download', 'Time for a backup', 'Your journal lives only on this device. One click saves everything, charts included, to a file.', 'data-act="backup"');
   const lastMon = addDays(mondayOf(td), -7), wd = new Date().getDay();
@@ -30,7 +38,7 @@ export function messages() {
   const journaled = new Set([...Object.values(S.days).filter(d => hasPlan(d) || d.grade || d.lesson).map(d => d.date), ...live.map(t => t.date)]);
   const streak = dayStreak(journaled, td), mile = MILES.filter(m => streak >= m).pop();
   if (mile) add('streak-' + mile, 'flame', `${mile} days in a row`, `You have journaled ${streak} days straight. Streaks build the habit; the habit builds the edge.`, 'data-act="profile"');
-  const p = progress({ trades: S.trades, days: S.days, notes: S.notes, study: cfg.study.min });
+  const p = progress({ trades: S.trades, days: S.days, notes: S.notes, study: cfg.study.min, hab: habitXp() });
   if (p.ri > 0) add('rank-' + p.rank, 'trophy', `New rank: ${p.rank}`, `${p.xp.toLocaleString('en-US')} XP so far.${p.next ? ` ${p.toNext.toLocaleString('en-US')} XP to ${p.next}.` : ' The top of the ladder.'}`, 'data-act="profile"');
   for (const a of p.ach.filter(x => x.on)) add('ach-' + a.id, 'star', `Achievement: ${a.name}`, a.desc + '.', 'data-act="profile"');
   return out;
