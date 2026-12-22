@@ -1,10 +1,11 @@
 // Dashboard: widgets you can show, hide and reorder (cfg.dash). Every result follows the R / $ / % toggle; backtests stay out.
-import { stats, statsU, group, rOf, isClosed, outcome, addDays, mondayOf, parseYmd, MARKETS, KILLZONES, windowsIn, partsIn, readiness, readyWord, habits, progress, dayStreak, hasPlan, histogram, isOpen } from './core.js';
+import { stats, statsU, group, rOf, isClosed, outcome, addDays, mondayOf, parseYmd, MARKETS, KILLZONES, windowsIn, partsIn, readiness, readyWord, habits, progress, dayStreak, hasPlan, isOpen } from './core.js';
 import { S, cfg, saveCfg, WIDGETS, sessionDay } from './db.js';
 import { $, esc, fR, fu, uv, pct, plural, tone, icon, kpi, gauge, donut, spark, smooth, mountCurve, sheet, seg, segVal, tog, today, dateLabel, timeIn, countdown, elapsed } from './ui.js';
 import { tradeItem, greet, gmt } from './parts.js';
 import { cal, nextRed } from './markets.js';
 import { mountWorld } from './world.js';
+import { distro } from './stats.js';
 import { patternCard } from './insight.js';
 
 const live = () => S.trades.filter(t => t.test !== 'back');
@@ -76,7 +77,7 @@ function mind() {
   const h = habits(ts.filter(t => t.date.startsWith(today().slice(0, 7))), { maxTrades: cfg.maxTrades, maxRiskPct: cfg.maxRiskPct, account: cfg.account });
   const hurt = group(ts.filter(t => t.emotions?.some(e => cfg.hurt.includes(e))), t => t.emotions.filter(e => cfg.hurt.includes(e))).sort((a, b) => b.n - a.n)[0];
   const gc = sc == null ? 'var(--t4)' : sc >= 6.5 ? 'var(--green)' : sc >= 5 ? 'var(--amber)' : 'var(--red)';
-  const row = (k, x) => `<div class="kvl" style="padding:5px 0"><span>${k}</span><b class="${x.n ? 'dn' : ''}">${x.n}${x.n ? ` · ${fR(x.r)}` : ''}</b></div>`;
+  const row = (k, x) => `<div class="kvl" style="padding:5px 0"><span>${k}</span><b>${x.n}${x.n ? ` · <span class="${tone(x.r)}">${fR(x.r)}</span>` : ''}</b></div>`;
   return `<div class="card mind">${head('var(--violet)', 'Mindset', '', more('stats/mind', 'More'))}
     <a class="gwrap" href="#/session" style="margin-top:-14px">${gauge(sc == null ? 0 : sc / 10, { c: gc, w: 240, sw: 9 })}<div class="gv"><b>${sc == null ? '—' : sc.toFixed(1)}</b><small>${sc == null ? 'Rate today’s readiness' : readyWord(sc) + ' today'}</small></div></a>
     <div><div class="lbl" style="margin-bottom:8px">Rules · last ${plural(last.length || 0, 'trade')}</div><div class="segbar">${last.map(t => `<i class="${t.rules === false ? 'hot' : 'on'}" data-tip="${esc(dateLabel(t.date))} · ${t.rules === false ? 'rule broken' : 'rules kept'}"></i>`).join('') || '<i></i>'.repeat(12)}</div></div>
@@ -144,9 +145,8 @@ function heatW() {
       ${cells.map(row => `<div class="h">${row[0].w}</div>${row.map(c => `<div data-go="trades?session=${encodeURIComponent(c.se)}" style="cursor:pointer;min-height:36px;background:${c.n ? heat(c.v, mx) : 'rgba(255,255,255,.025)'}" data-tip="${c.w} · ${c.se}\n${c.n ? `${fu(c.v)} · ${plural(c.n, 'trade')} · ${pct(c.win)} win` : 'No trades'}">${c.n ? fu(c.v, 1) : ''}</div>`).join('')}`).join('')}</div></div>`;
 }
 function spread() {
-  const rs = live().filter(isClosed).map(rOf).filter(r => r != null), bins = histogram(rs, 0.5, -2, 4), mx = Math.max(1, ...bins.map(b => b.n));
-  return `<div class="card">${head('var(--cyan)', 'Result spread', `${rs.length} closed trades, in R`)}
-    <div class="histo">${bins.map((b, i) => `<div data-tip="${i ? fR(b.from, 1) : '≤ ' + fR(b.to, 1)} ${i === bins.length - 1 ? 'and up' : 'to ' + fR(b.to, 1)}\n${b.n} trade${b.n === 1 ? '' : 's'}"><i class="${!b.n ? 'no' : b.to <= 0 ? 'neg' : b.from < 0 ? 'be' : ''}" style="height:${(b.n / mx) * 100}%"></i><small>${b.from}</small></div>`).join('')}</div></div>`;
+  const vals = statsU(live(), uv).pts.map(p => p.v);
+  return `<div class="card">${head('var(--cyan)', 'Result spread', plural(vals.length, 'closed trade'))}${distro(vals)}</div>`;
 }
 function week() {
   const mon = mondayOf(today()), vals = [...Array(7)].map((_, i) => { const d = addDays(mon, i), ts = live().filter(t => t.date === d); return { d, n: ts.length, v: statsU(ts, uv).tot }; });

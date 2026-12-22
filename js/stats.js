@@ -38,7 +38,7 @@ const row = (cls, html) => `<div class="grid ${cls}" style="margin-top:12px">${h
 const empty = (msg, cta) => `<div class="card"><p class="empty">${msg}</p>${cta ? `<button class="btn ac sm" data-act="new-trade" style="margin-top:8px">${icon('plus', 14, 2.2)} Log trade</button>` : ''}</div>`;
 
 // R: bins centred on whole and half R, so a −1.03R loss (fees) counts as −1R. $ and %: about 12 bins on round steps.
-function distro(vals) {
+export function distro(vals) {
   const R = cfg.unit === 'R';
   let step = 0.5, a = -2, b = 4;
   if (!R) {
