@@ -3,7 +3,7 @@
 // A second canvas on top holds the names and the selection ring.
 import { rOf, linksIn, chrono, ymd, addDays, notePlain } from './core.js';
 import { S, cfg, saveCfg } from './db.js';
-import { $, esc, fR, icon, relDay, dateLabel, tog, layerCount } from './ui.js';
+import { $, esc, fu, uv, plural, icon, relDay, dateLabel, tog, layerCount } from './ui.js';
 import { space, RS as HR } from './hole.js';
 import { hasPlan, hasReview, firstLine, catColor, journalFeed, greet } from './parts.js';
 import { openTrade } from './trade.js';
@@ -73,13 +73,13 @@ function nebula(W, H) {
 const calm = (x, from, room) => (x <= from ? x : from + room * (1 - Math.exp((from - x) / room))); // grows freely up to `from`, then levels off at from + room
 function build() {
   const G = [], nodes = [], byId = new Map(), links = [];
-  const group = (key, name, color, items, unit = 'notes') => { const g = { key, name, color, rgb: css2rgb(color), items, unit }; G.push(g); return g; };
+  const group = (key, name, color, items, unit = 'note') => { const g = { key, name, color, rgb: css2rgb(color), items, unit }; G.push(g); return g; };
   const trades = S.trades.filter(t => t.test !== 'back').sort(chrono);
   const days = Object.values(S.days).sort((a, b) => a.date.localeCompare(b.date));
-  group('trades', 'Trades', '#ffffff', trades.map(t => { const r = rOf(t);
-    return { id: 't:' + t.id, sub: t.setup || 'No setup', title: t.setup || 'Trade', meta: `${relDay(t.date)} · ${t.instrument || ''} · ${r == null ? 'open' : fR(r)}`, text: t.notes,
-      rgb: r == null ? [220, 220, 230] : r > 0.05 ? [47, 230, 160] : r < -0.05 ? [255, 84, 104] : [210, 210, 220], w: Math.min(3, Math.abs(r || 0.4)), date: t.date, r,
-      lab: r == null ? 'open' : fR(r, 1), open: () => openTrade(t.id) }; }), 'trades');
+  group('trades', 'Trades', '#ffffff', trades.map(t => { const r = rOf(t), v = uv(t);
+    return { id: 't:' + t.id, sub: t.setup || 'No setup', title: t.setup || 'Trade', meta: `${relDay(t.date)} · ${t.instrument || ''} · ${v == null ? 'open' : fu(v)}`, text: t.notes,
+      rgb: r == null ? [220, 220, 230] : r > 0.05 ? [47, 230, 160] : r < -0.05 ? [255, 84, 104] : [210, 210, 220], w: Math.min(3, Math.abs(r || 0.4)), date: t.date, v,
+      lab: v == null ? 'open' : fu(v, 1), open: () => openTrade(t.id) }; }), 'trade');
   group('plans', 'Plans', 'var(--blue)', days.filter(hasPlan).map(d => ({ id: 'p:' + d.date, title: d.plan ? firstLine(d.plan, 60) : `Bias ${d.bias || '—'}`, meta: `Plan · ${relDay(d.date)}${d.bias ? ' · ' + d.bias : ''}`,
     text: [d.dol && 'DOL ' + d.dol, d.levels, d.plan].filter(Boolean).join('\n'), date: d.date, open: () => { location.hash = '#/journal/' + d.date; } })));
   group('reviews', 'Reviews', 'var(--violet)', days.filter(hasReview).map(d => ({ id: 'r:' + d.date, title: firstLine(d.well || d.improve || d.note, 60) || `Day graded ${d.grade}`, meta: `Review · ${relDay(d.date)}${d.grade ? ' · ' + d.grade : ''}`,
@@ -362,7 +362,7 @@ function engine(box) {
     setCam();
     box.classList.toggle('near', c.dist < 420);
     if (replay) { replay.at += dt * replay.speed; if (replay.at > replay.to + 4) endReplay(); else {
-      const ts = graph.nodes.filter(n => n.lab && n.day <= replay.at), s = `${dateLabel(addDays(replay.from, Math.min(replay.to, Math.max(0, Math.floor(replay.at)))), { day: 'numeric', month: 'long', year: 'numeric' })}<small>${ts.length} trade${ts.length === 1 ? '' : 's'} · ${fR(ts.reduce((x, n) => x + (n.r || 0), 0), 1)}</small>`;
+      const ts = graph.nodes.filter(n => n.lab && n.day <= replay.at), s = `${dateLabel(addDays(replay.from, Math.min(replay.to, Math.max(0, Math.floor(replay.at)))), { day: 'numeric', month: 'long', year: 'numeric' })}<small>${plural(ts.length, 'trade')} · ${fu(ts.reduce((x, n) => x + (n.v || 0), 0), 1)}</small>`;
       if (s !== replay.said) $('#mwhen', box).innerHTML = replay.said = s;
     } }
 
@@ -436,7 +436,8 @@ function engine(box) {
       if (!free(p[0] - tw / 2 - 6, p[1] - 14, p[0] + tw / 2 + 6, p[1] + 19)) continue;
       say(gr.name, p[0], p[1], `rgba(${gr.rgb.map(v => Math.round(v * 0.25 + 191)).join(',')},${a})`, a);
       ctx.font = '11px ui-monospace, "JetBrains Mono", monospace'; 
-      say(`${replay ? gr.items.filter(n => n.day <= replay.at).length : gr.items.length} ${gr.unit}`, p[0], p[1] + 15, `rgba(190,190,206,${a * 0.9})`, a);
+      const k = replay ? gr.items.filter(n => n.day <= replay.at).length : gr.items.length;
+      say(k ? plural(k, gr.unit) : 'empty', p[0], p[1] + 15, `rgba(190,190,206,${a * (k ? 0.9 : 0.5)})`, a);
       labels.push({ g: gr, x0: p[0] - tw / 2 - 6, x1: p[0] + tw / 2 + 6, y0: p[1] - 16, y1: p[1] + 20 });
     }
     // zoomed in: name the nearest written notes around the centre (trades only on hover, their names repeat)

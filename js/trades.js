@@ -1,5 +1,5 @@
 // My trades: a list with your own columns, days, months and highlights. Live / backtest / account filters, bulk edits and CSV import.
-import { stats, rOf, usdOf, dirOf, stopPts, excursion, outcome, SESSIONS, minutesBetween, parseCSV, tableIn, sessionAt, chrono, ymd, money, localFrom } from './core.js';
+import { stats, statsU, rOf, usdOf, dirOf, stopPts, excursion, outcome, SESSIONS, minutesBetween, parseCSV, tableIn, sessionAt, chrono, ymd, money, localFrom } from './core.js';
 import { S, cfg, saveCfg, saveTrades, deleteTrades, exportCSV, instruments, demoOf, sizeOf, acctName, inAcct, defRisk } from './db.js';
 import { $, $$, esc, fR, f$, fN, fP, fu, uv, pct, plural, tone, icon, dateLabel, seg, segVal, chips, chipVals, tog, sheet, closeLayer, toast, num, uid, spark } from './ui.js';
 import { tradeItem, acctOptions } from './parts.js';
@@ -196,7 +196,7 @@ function paint() {
     <button class="btn sm" data-b="edit" ${sel.size ? '' : 'disabled'}>${icon('edit', 14)} Edit</button><button class="btn sm" data-b="csv" ${sel.size ? '' : 'disabled'}>${icon('download', 14)} CSV</button>
     <button class="btn sm danger" data-b="del" ${sel.size ? '' : 'disabled'}>${icon('trash', 14)} Delete</button><button class="btn sm ac" data-b="done">Done</button></div>`;
   $('#tsum', root).innerHTML = (ts.length ? `<span>${plural(ts.length, 'trade')}</span><span class="${tone(v)}">${fu(v)}</span>${cfg.unit === '$' ? `<span class="${tone(s.totR)}">${fR(s.totR)}</span>` : `<span class="${tone(s.usd)}">${f$(s.usd)}</span>`}
-      <span>${pct(s.win)} win</span><span>PF ${fN(s.pf)}</span><span>avg ${fR(s.avgR)}</span>` : '')
+      <span>${pct(s.win)} win</span><span>PF ${fN(statsU(ts, uv).pf)}</span><span>avg ${fu(s.closed ? v / s.closed : null)}</span>` : '')
     + (view === 'list' ? `<span style="margin-left:auto;display:flex;gap:6px">${sel || !ts.length ? '' : `<button class="btn sm ghost" data-b="select">${icon('check', 14)} Select</button>`}<button class="btn sm ghost only-d" data-cols>${icon('columns', 14)} Columns</button></span>` : '');
   $('#tl', root).innerHTML = !ts.length ? `<div class="card"><p class="empty">${S.trades.length ? 'No trades match these filters.' : 'No trades yet. Log your first one, or bring your history in from your broker’s CSV.'}</p>
       ${S.trades.length ? '' : `<div style="display:flex;gap:8px;margin-top:12px"><button class="btn ac" data-act="new-trade">${icon('plus', 15)} Log a trade</button><button class="btn" data-act="import" data-tip="A CSV, or the report MT4 / MT5 saves">${icon('upload', 15)} Import trades</button></div>`}</div>`

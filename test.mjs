@@ -180,4 +180,7 @@ assert.deepStrictEqual(J.tableIn(rep, kn), rep.slice(2, 4)); assert.strictEqual(
 // What if: a day stops after a loss, a skipped trade never counts towards the day's limit, and no rules keep everything
 const wt = (date, time, r) => ({ date, time, pnl: r * 100, risk: 100 }), w1 = wt('2026-01-05', '10:00', -1), w2 = wt('2026-01-05', '11:00', 2), w3 = wt('2026-01-06', '10:00', 1), w4 = wt('2026-01-06', '11:00', 1), wAll = [w4, w2, w3, w1];
 assert.deepStrictEqual([J.whatIf(wAll).size, [...J.whatIf(wAll, { stop: 1 })], [...J.whatIf(wAll, { max: 1 })], [...J.whatIf(wAll, { max: 1, skip: t => t === w1 })]], [4, [w1, w3, w4], [w1, w3], [w2, w3]]);
+// Profit factor follows the unit: +8R on $1 of risk and -1R on $100 is a losing pair in dollars
+const pa = [{ date: '2026-01-05', pnl: 8, risk: 1 }, { date: '2026-01-06', pnl: -100, risk: 100 }];
+assert.deepStrictEqual([J.statsU(pa, J.rOf).pf, J.statsU(pa, J.usdOf).pf, J.statsU(pa, J.rOf).pf === J.stats(pa).pf, J.statsU([], J.rOf).pf, J.statsU(pa.slice(0, 1), J.rOf).pf], [8, 0.08, true, null, Infinity]);
 console.log('all tests passed');

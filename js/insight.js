@@ -119,7 +119,7 @@ export async function openSetup(name, demo) {
     <div class="sheet-b"><div class="td-hero"><div><div class="lbl">Setup · ${ts.length} trade${ts.length === 1 ? '' : 's'}</div><div class="big mono ${tone(u.tot)}" style="margin-top:10px">${closed.length ? fu(u.tot) : '—'}</div></div><span class="pill c" style="--c:${c}">${word}</span></div>
       <p class="hint" style="margin:10px 0 14px">${why}</p>
       ${closed.length > 1 ? '<div id="suc" style="margin-bottom:14px"></div>' : ''}
-      ${kv([['Average', fu(u.avg), tone(u.avg)], ['Win rate', pct(s.win)], ['Profit factor', pfS(s.pf)], ['Max drawdown', fu(u.maxDD)], ['Avg win', fu(u.avgWin)], ['Avg loss', fu(u.avgLoss)], ['Planned R:R', rrs.length ? '1:' + fN(rrs.reduce((x, y) => x + y, 0) / rrs.length, 1) : '—'], ['Rules kept', pct(s.rules)],
+      ${kv([['Average', fu(u.avg), tone(u.avg)], ['Win rate', pct(s.win)], ['Profit factor', pfS(u.pf)], ['Max drawdown', fu(u.maxDD)], ['Avg win', fu(u.avgWin)], ['Avg loss', fu(u.avgLoss)], ['Planned R:R', rrs.length ? '1:' + fN(rrs.reduce((x, y) => x + y, 0) / rrs.length, 1) : '—'], ['Rules kept', pct(s.rules)],
         ['Best session', b ? esc(sesName(b.k)) : '—'], ['Best day', d ? d.k : '—'], ['Avg, rules kept', fu(kept.avg), tone(kept.avg)], ['Losing run', s.lossStreak]])}
       ${demo ? '' : sec('var(--violet)', 'Playbook', pb ? `${todo.length ? `<div class="mlist">${todo.slice(0, 12).map(x => `<div class="on"><span class="ck">${icon('check', 11, 3)}</span>${esc(notePlain(x.x))}</div>`).join('')}</div>` : `<p class="prose">${esc(text) || 'This playbook is still empty.'}</p>`}
         <button class="btn sm" data-x="open" style="margin-top:12px">${icon('book', 14)} Open the playbook</button>`

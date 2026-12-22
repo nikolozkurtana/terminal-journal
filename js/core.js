@@ -239,7 +239,7 @@ export function statsU(ts, f) {
   let cum = 0, peak = 0, low = 0, dd = 0;
   const pts = c.map((t, i) => { cum += v[i]; peak = Math.max(peak, cum); low = Math.min(low, cum); dd = Math.min(dd, cum - peak); return { t, v: v[i], cum, dd: cum - peak }; });
   const w = v.filter((x, i) => outcome(rOf(c[i])) === 'win'), l = v.filter((x, i) => outcome(rOf(c[i])) === 'loss');
-  return { pts, tot: cum, avg: avg(v), avgWin: avg(w), avgLoss: avg(l), peak, low, maxDD: dd, under: pts.length ? cum - peak : 0, best: v.length ? Math.max(...v) : null, worst: v.length ? Math.min(...v) : null };
+  return { pts, tot: cum, avg: avg(v), avgWin: avg(w), avgLoss: avg(l), pf: sum(l) ? sum(w) / -sum(l) : sum(w) ? Infinity : null, peak, low, maxDD: dd, under: pts.length ? cum - peak : 0, best: v.length ? Math.max(...v) : null, worst: v.length ? Math.min(...v) : null };
 }
 
 // ---------- time zones ----------

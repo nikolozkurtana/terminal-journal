@@ -30,7 +30,7 @@ const hopt = () => ({ maxTrades: cfg.maxTrades, maxRiskPct: cfg.maxRiskPct, acco
 const byOrder = (gs, order) => gs.sort((a, b) => order.indexOf(a.k) - order.indexOf(b.k));
 const readyOf = t => { const r = S.days[t.date]?.ready; return r && Object.keys(r).length ? readyWord(readiness(r)) : 'Not rated'; };
 // hbars rows in the current unit: bar = total, then total · win % · trades.
-const rowsOf = (gs, go) => gs.map(x => { const u = statsU(x.ts, uv); return { k: x.k, val: u.tot, right: `<span class="${tone(u.tot)}">${fu(u.tot, 1)}</span> · ${pct(x.win)} · ${x.closed}`, tip: `avg ${fu(u.avg)} · PF ${pfS(x.pf)}`, go: go ? go(x.k) : '' }; });
+const rowsOf = (gs, go) => gs.map(x => { const u = statsU(x.ts, uv); return { k: x.k, val: u.tot, right: `<span class="${tone(u.tot)}">${fu(u.tot, 1)}</span> · ${pct(x.win)} · ${x.closed}`, tip: `avg ${fu(u.avg)} · PF ${pfS(u.pf)}`, go: go ? go(x.k) : '' }; });
 const best1st = rows => rows.sort((a, b) => b.val - a.val);
 const card = (title, sub, c, body) => `<div class="card" style="--i:${ci++}"><div class="card-h"><div><h3><span class="dotc" style="--c:${c}"></span>${title}</h3>${sub ? `<p>${sub}</p>` : ''}</div></div>${body}</div>`;
 const mini = (l, v, cls = '', tip = '') => `<div class="card mini" style="--i:${ci++}" ${tip ? `data-tip="${esc(tip)}"` : ''}><div class="v ${cls}">${v}</div><div class="l">${l}</div></div>`;
@@ -89,7 +89,7 @@ function overview(ts) {
   return `<div class="grid g4">
     ${kpi({ v: fu(u.tot), label: 'Net result', sub: `${s.closed} closed · ${days} trading days`, badge: `${s.open} open`, c: 'var(--orange)', bars: wu.map(x => x.tot), tips: wk.map((w, i) => `Week of ${wl(w)}\n${fu(wu[i].tot)}`) })}
     ${kpi({ v: pct(s.win), label: 'Win rate', sub: `${s.w}W · ${s.l}L · ${s.be}BE`, badge: `${s.curStreak > 0 ? s.curStreak + 'W' : s.curStreak < 0 ? -s.curStreak + 'L' : '0'} streak`, c: 'var(--green)', bars: wk.map(w => w.win || 0), tips: wk.map(w => `Week of ${wl(w)}\n${pct(w.win)} win · ${plural(w.closed, 'trade')}`) })}
-    ${kpi({ v: pfS(s.pf), label: 'Profit factor', sub: `avg win ${fu(u.avgWin, 1)} · loss ${fu(u.avgLoss, 1)}`, badge: `exp ${fu(u.avg)}`, c: 'var(--blue)', bars: wk.map(w => (w.pf === Infinity ? 3 : w.pf) || 0) })}
+    ${kpi({ v: pfS(u.pf), label: 'Profit factor', sub: `avg win ${fu(u.avgWin, 1)} · loss ${fu(u.avgLoss, 1)}`, badge: `exp ${fu(u.avg)}`, c: 'var(--blue)', bars: wu.map(w => (w.pf === Infinity ? 3 : w.pf) || 0) })}
     ${kpi({ v: fu(u.maxDD), label: 'Max drawdown', sub: `${u.under < -1e-9 ? `${fu(u.under)} from peak now` : 'At the equity peak'} · losing run ${s.lossStreak}`, badge: `${s.winStreak} best run`, c: 'var(--red)', bars: wu.map(x => x.maxDD) })}
   </div>
   ${row('', `<div class="card" style="--i:${ci++}"><div class="card-h"><div><h3><span class="dotc" style="--c:var(--cyan)"></span>Equity curve</h3><p>Cumulative ${UNIT[cfg.unit]} per trade · red band is drawdown · hover to inspect</p></div></div><div id="curve"></div></div>`)}
@@ -239,7 +239,7 @@ function breakdowns(ts) {
 // ---------- report ----------
 function report(ts) {
   const cl = ts.filter(isClosed), key = aiKey();
-  const tr = (k, g) => { const u = statsU(g.ts, uv); return `<tr><td>${k}</td><td>${g.closed}</td><td>${pct(g.win)}</td><td>${pfS(g.pf)}</td><td class="${tone(u.tot)}">${fu(u.tot)}</td><td class="${tone(u.avg)}">${fu(u.avg)}</td><td>${fu(u.best)}</td><td>${fu(u.worst)}</td><td class="${u.maxDD < 0 ? 'dn' : ''}">${fu(u.maxDD)}</td></tr>`; };
+  const tr = (k, g) => { const u = statsU(g.ts, uv); return `<tr><td>${k}</td><td>${g.closed}</td><td>${pct(g.win)}</td><td>${pfS(u.pf)}</td><td class="${tone(u.tot)}">${fu(u.tot)}</td><td class="${tone(u.avg)}">${fu(u.avg)}</td><td>${fu(u.best)}</td><td>${fu(u.worst)}</td><td class="${u.maxDD < 0 ? 'dn' : ''}">${fu(u.maxDD)}</td></tr>`; };
   const tbl = (title, len, lab) => card(title, '', 'var(--ac)', `<div class="tblw"><table class="rtbl"><thead><tr><th>${len === 7 ? 'Month' : 'Year'}</th><th>Trades</th><th>Win</th><th>PF</th><th>Total</th><th>Avg</th><th>Best</th><th>Worst</th><th>Max DD</th></tr></thead>
     <tbody>${group(cl, t => t.date.slice(0, len)).sort((a, b) => b.k.localeCompare(a.k)).map(g => tr(lab(g.k), g)).join('')}</tbody><tfoot>${tr('Total', { ts: cl, ...stats(cl) })}</tfoot></table></div>`);
   return `<div class="card" style="--i:${ci++}"><div class="card-h" style="margin:0;flex-wrap:wrap"><div><h3><span class="dotc" style="--c:var(--ac)"></span>Your report</h3><p>${cl.length} closed trades · totals in ${UNIT[cfg.unit]}</p></div>
@@ -254,7 +254,7 @@ function report(ts) {
 }
 function reportCSV(ts) {
   const cl = ts.filter(isClosed), n = v => (typeof v === 'number' && Number.isFinite(v) ? +v.toFixed(2) : '');
-  const line = (k, g) => { const u = statsU(g.ts, uv); return [k, g.closed, g.win == null ? '' : n(g.win * 100), g.pf === Infinity ? 'inf' : n(g.pf), n(u.tot), n(u.avg), n(u.best), n(u.worst), n(u.maxDD)].join(','); };
+  const line = (k, g) => { const u = statsU(g.ts, uv); return [k, g.closed, g.win == null ? '' : n(g.win * 100), u.pf === Infinity ? 'inf' : n(u.pf), n(u.tot), n(u.avg), n(u.best), n(u.worst), n(u.maxDD)].join(','); };
   const per = len => group(cl, t => t.date.slice(0, len)).sort((a, b) => b.k.localeCompare(a.k)).map(g => line(g.k, g));
   const head = ['period', 'trades', 'win_pct', 'profit_factor', ...['total', 'avg', 'best', 'worst', 'max_drawdown'].map(c => `${c}_${cfg.unit}`)].join(',');
   download(`terminal-report-${today()}.csv`, '﻿' + [head, ...per(7), ...per(4), line('all', { ts: cl, ...stats(cl) })].join('\n'), 'text/csv');

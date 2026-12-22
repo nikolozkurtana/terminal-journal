@@ -182,7 +182,7 @@ export async function shareWeek(mon) {
   x.fillStyle = col; x.shadowColor = rgba(col, 0.45); x.shadowBlur = 48;
   x.fillText(fit(x, big, 920, 150, 60, 600, C.mono), 72, 392); x.shadowBlur = 0;
   x.font = `400 28px ${C.sans}`; x.fillStyle = C.t3; x.fillText(`Net result · ${u.pts.length} closed trade${u.pts.length === 1 ? '' : 's'}`, 80, 448);
-  [['Win rate', s.win == null ? '—' : Math.round(s.win * 100) + '%'], ['Profit factor', s.pf == null ? '—' : s.pf === Infinity ? '∞' : s.pf.toFixed(2)],
+  [['Win rate', s.win == null ? '—' : Math.round(s.win * 100) + '%'], ['Profit factor', u.pf == null ? '—' : u.pf === Infinity ? '∞' : u.pf.toFixed(2)],
     ['Best trade', fmt(u.best)], ['Trades', String(s.n)]].forEach(([l, v], i) => cell(x, C, 80 + i * 235, 540, l, v, i === 2 ? tone(u.best) : '#fff'));
   label(x, C, 'Equity', 80, 660);
   curve(x, C, u.pts.map(p => p.cum), 80, 690, 920, 210);

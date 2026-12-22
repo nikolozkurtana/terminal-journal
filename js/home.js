@@ -56,7 +56,7 @@ function hero() {
       <path d="${d} L1000,300 L0,300 Z" fill="url(#hg)"/><path d="${d}" fill="none" stroke-width="2.5" vector-effect="non-scaling-stroke" style="stroke:${c};filter:drop-shadow(0 0 8px ${c})"/></svg>
       <i style="position:absolute;left:${last[0] / 10}%;top:${(last[1] / 300) * 100}%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:${c};box-shadow:0 0 0 4px color-mix(in srgb,${c} 25%,transparent),0 0 16px ${c}"></i>
       <div class="hero-v" style="--c:${c}"><b class="${tone(u.tot)}">${fu(u.tot)}</b><small>${ts.length ? `${ts.length} trade${ts.length > 1 ? 's' : ''} ${label}` : `No live trades ${label}`}</small></div></div>
-    <div class="hero-f"><span>Win rate <b>${pct(s.win)}</b></span><span>Profit factor <b>${s.pf == null ? '—' : s.pf === Infinity ? '∞' : s.pf.toFixed(2)}</b></span>
+    <div class="hero-f"><span>Win rate <b>${pct(s.win)}</b></span><span>Profit factor <b>${u.pf == null ? '—' : u.pf === Infinity ? '∞' : u.pf.toFixed(2)}</b></span>
       <span>Average <b>${fu(u.avg)}</b></span><span class="wl"><span class="up">${s.w}W</span>/<span class="dn">${s.l}L</span></span><span>Best <b>${fu(u.best)}</b></span><span>Max DD <b class="dn">${fu(u.maxDD)}</b></span></div></div>`;
 }
 function weeks(n) {
@@ -68,7 +68,7 @@ function perf() {
   const pf = v => (v == null ? 0 : v === Infinity ? 3 : v);
   return `<div class="perf">
     ${kpi({ v: pct(s.win), label: 'Win rate', sub: `${s.w}W · ${s.l}L · ${s.be}BE`, c: 'var(--green)', g: gauge(s.win ?? 0, { c: 'var(--green)', w: 56, sw: 10 }), bars: wk.map(w => w.s.win || 0), tips: wk.map(w => tip(x => pct(x.s.win) + ' win', w)) })}
-    ${kpi({ v: s.pf == null ? '—' : s.pf === Infinity ? '∞' : s.pf.toFixed(2), label: 'Profit factor', sub: 'Money won for each unit lost', c: 'var(--blue)', g: gauge(pf(s.pf) / 3, { c: 'var(--blue)', w: 56, sw: 10 }), bars: wk.map(w => pf(w.s.pf)), tips: wk.map(w => tip(x => 'PF ' + (x.s.pf == null ? '—' : x.s.pf === Infinity ? '∞' : x.s.pf.toFixed(2)), w)) })}
+    ${kpi({ v: u.pf == null ? '—' : u.pf === Infinity ? '∞' : u.pf.toFixed(2), label: 'Profit factor', sub: 'Money won for each unit lost', c: 'var(--blue)', g: gauge(pf(u.pf) / 3, { c: 'var(--blue)', w: 56, sw: 10 }), bars: wk.map(w => pf(w.u.pf)), tips: wk.map(w => tip(x => 'PF ' + (x.u.pf == null ? '—' : x.u.pf === Infinity ? '∞' : x.u.pf.toFixed(2)), w)) })}
     ${kpi({ v: fu(u.avg), label: 'Expectancy', sub: 'Average per trade', badge: u.best != null ? 'best ' + fu(u.best, 1) : '', c: 'var(--orange)', bars: wk.map(w => w.u.avg || 0), tips: wk.map(w => tip(x => 'avg ' + fu(x.u.avg), w)) })}
     ${kpi({ v: pct(s.rules), label: 'Rules followed', sub: s.nBroke ? `${s.nBroke} broken · ${broke < 0 ? 'cost' : 'made'} ${fu(Math.abs(broke)).replace('+', '')}` : 'Clean so far', c: 'var(--violet)', g: gauge(s.rules ?? 0, { c: 'var(--violet)', w: 56, sw: 10 }), bars: wk.map(w => w.s.rules || 0), tips: wk.map(w => tip(x => pct(x.s.rules) + ' kept', w)) })}</div>`;
 }
