@@ -1,7 +1,7 @@
 // My trades: a list with your own columns, days, months and highlights. Live / backtest / account filters, bulk edits and CSV import.
 import { stats, rOf, usdOf, dirOf, stopPts, outcome, SESSIONS, minutesBetween, parseCSV, sessionAt, chrono, ymd, money, localFrom } from './core.js';
 import { S, cfg, saveCfg, saveTrades, deleteTrades, exportCSV, instruments, demoOf, sizeOf, acctName, inAcct } from './db.js';
-import { $, $$, esc, fR, f$, fN, fP, fu, uv, pct, tone, icon, dateLabel, seg, segVal, chips, chipVals, tog, sheet, closeLayer, toast, num, uid, spark } from './ui.js';
+import { $, $$, esc, fR, f$, fN, fP, fu, uv, pct, plural, tone, icon, dateLabel, seg, segVal, chips, chipVals, tog, sheet, closeLayer, toast, num, uid, spark } from './ui.js';
 import { tradeItem, acctOptions } from './parts.js';
 
 const F = { q: '', res: 'All', session: '', setup: '', mistake: '', month: '', broken: false, test: 'live', acct: '', sort: 'date', dir: -1, limit: 100, days: 30 };
@@ -107,7 +107,7 @@ function monthsView(ts) {
       return `<i class="${x > 0 ? 'g' : x < 0 ? 'r' : ''}" ${x ? `style="opacity:${(0.35 + 0.65 * Math.abs(x) / mx).toFixed(2)}"` : ''} ${n.has(d) ? `data-tip="${dateLabel(d)} · ${x == null ? 'open' : fu(x)} · ${n.get(d)} trade${n.get(d) > 1 ? 's' : ''}"` : ''}></i>`;
     }).join('');
     return `<button class="card" data-month="${k}" style="text-align:left"><div class="card-h" style="margin-bottom:6px"><div><h3>${first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h3>
-        <p style="margin-left:0">${mts.length} trades · ${pct(s.win)} win · ${[...dv.values()].filter(x => x > 0).length}/${dv.size} green days</p></div><b class="mono ${tone(v)}" style="font-size:17px">${fu(v)}</b></div>
+        <p style="margin-left:0">${plural(mts.length, 'trade')} · ${pct(s.win)} win · ${[...dv.values()].filter(x => x > 0).length}/${dv.size} green days</p></div><b class="mono ${tone(v)}" style="font-size:17px">${fu(v)}</b></div>
       <div class="mcal">${cells}</div></button>`;
   }).join('')}</div>`;
 }
@@ -145,9 +145,9 @@ function hlView(ts) {
     card('Longest win streak', `${ws}`, ws ? `trades in a row, ending ${long(we)}` : 'no wins yet', '', ws ? 'up' : ''),
     card('Longest losing streak', `${ls}`, ls ? `trades in a row, ending ${long(le)}` : 'no losses yet', '', ls ? 'dn' : ''),
     card('Cleanest run', `${clean}`, 'trades in a row with every rule kept'),
-    setup && card('Best setup', esc(setup.k), `${fu(setup.v)} over ${setup.n} trades`, `data-hset="${esc(setup.k)}"`, '', true),
-    ses && card('Best session', esc(ses.k), `${fu(ses.v)} over ${ses.n} trades`, `data-hses="${esc(ses.k)}"`, '', true),
-    wday && card('Best weekday', wday.k, `${fu(wday.v)} over ${wday.n} trades`, '', '', true),
+    setup && card('Best setup', esc(setup.k), `${fu(setup.v)} over ${plural(setup.n, 'trade')}`, `data-hset="${esc(setup.k)}"`, '', true),
+    ses && card('Best session', esc(ses.k), `${fu(ses.v)} over ${plural(ses.n, 'trade')}`, `data-hses="${esc(ses.k)}"`, '', true),
+    wday && card('Best weekday', wday.k, `${fu(wday.v)} over ${plural(wday.n, 'trade')}`, '', '', true),
     mis && card('Most common mistake', esc(mis.k), `${mis.n}× · those trades made ${fu(mis.v)}`, `data-hmis="${esc(mis.k)}"`, 'dn', true),
     card('Time in trade', `${hold('win')} / ${hold('loss')}`, 'average hold on wins / losses', '', '', true),
   ].filter(Boolean).join('')}</div>`;
@@ -163,7 +163,7 @@ function frame() {
     <div class="fbar">
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <div class="search" style="flex:1;min-width:200px">${icon('search', 16)}<input class="inp" id="tq" type="search" placeholder="Search setup, notes, mistakes, feelings, date…" value="${esc(F.q)}" aria-label="Search trades"></div>
-        <div class="seg sm" data-seg="tview" role="radiogroup" style="flex:none">${VIEWS.map(([k, l, ic]) => `<button type="button" role="radio" aria-checked="${k === view}" class="${k === view ? 'on' : ''}" data-v="${k}" aria-label="${l}">${icon(ic, 14)}<span class="only-d">&nbsp;${l}</span></button>`).join('')}</div>
+        <div class="seg sm" data-seg="tview" role="radiogroup" style="flex:none">${VIEWS.map(([k, l, ic]) => `<button type="button" role="radio" aria-checked="${k === view}" class="${k === view ? 'on' : ''}" data-v="${k}" aria-label="${l}">${icon(ic, 14)}<span class="only-d">${l}</span></button>`).join('')}</div>
         <div style="flex:none">${seg('ttest', [['live', 'Live'], ['back', 'Backtest'], ['all', 'All']], F.test, 'sm')}</div>
         <div style="flex:none" id="tacw">${acctFilter()}</div>
       </div>
@@ -193,7 +193,7 @@ function paint() {
     <button class="btn sm ghost" data-b="all">Select all ${ts.length}</button>
     <button class="btn sm" data-b="edit" ${sel.size ? '' : 'disabled'}>${icon('edit', 14)} Edit</button><button class="btn sm" data-b="csv" ${sel.size ? '' : 'disabled'}>${icon('download', 14)} CSV</button>
     <button class="btn sm danger" data-b="del" ${sel.size ? '' : 'disabled'}>${icon('trash', 14)} Delete</button><button class="btn sm ac" data-b="done">Done</button></div>`;
-  $('#tsum', root).innerHTML = (ts.length ? `<span>${ts.length} trades</span><span class="${tone(v)}">${fu(v)}</span>${cfg.unit === '$' ? `<span class="${tone(s.totR)}">${fR(s.totR)}</span>` : `<span class="${tone(s.usd)}">${f$(s.usd)}</span>`}
+  $('#tsum', root).innerHTML = (ts.length ? `<span>${plural(ts.length, 'trade')}</span><span class="${tone(v)}">${fu(v)}</span>${cfg.unit === '$' ? `<span class="${tone(s.totR)}">${fR(s.totR)}</span>` : `<span class="${tone(s.usd)}">${f$(s.usd)}</span>`}
       <span>${pct(s.win)} win</span><span>PF ${fN(s.pf)}</span><span>avg ${fR(s.avgR)}</span>` : '')
     + (view === 'list' ? `<span style="margin-left:auto;display:flex;gap:6px">${sel || !ts.length ? '' : `<button class="btn sm ghost" data-b="select">${icon('check', 14)} Select</button>`}<button class="btn sm ghost only-d" data-cols>${icon('columns', 14)} Columns</button></span>` : '');
   $('#tl', root).innerHTML = !ts.length ? `<div class="card"><p class="empty">${S.trades.length ? 'No trades match these filters.' : 'No trades yet. Log your first one, or bring your history in from your broker’s CSV.'}</p>

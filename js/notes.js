@@ -225,6 +225,7 @@ async function show(id, preset = {}, { trail = true } = {}) {
   w.saved = !!ex; w.t0 = w.n.title;
   if (ex) store('note-last', ex.id);
   paint();
+  if (!ex && preset.tpl) useTpl(preset.tpl);
   if (!ex && w.n.title) await save(w, true); // made from a link: it should exist so the link works
 }
 

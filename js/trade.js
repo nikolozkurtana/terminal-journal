@@ -2,7 +2,7 @@
 import { rOf, usdOf, riskOf, plannedRR, stopPts, dirOf, sizeFor, outcome, sessionAt, minutesBetween, stats, SESSIONS } from './core.js';
 import { S, cfg, saveCfg, saveTrade, deleteTrade, getImg, putImg, instruments, demoOf, demoTrades, sizeOf, acctName, inAcct } from './db.js';
 import { acctOptions } from './parts.js';
-import { $, $$, esc, fR, f$, fN, fu, uv, pct, tone, icon, sheet, pushLayer, topLayer, closeLayer, toast, seg, segVal, chips, chipVals, rate, tog, num, uid, today, nowHM, relDay, dateLabel, compress } from './ui.js';
+import { $, $$, esc, fR, f$, fN, fu, uv, pct, plural, tone, icon, sheet, pushLayer, topLayer, closeLayer, toast, seg, segVal, chips, chipVals, rate, tog, num, uid, today, nowHM, relDay, dateLabel, compress } from './ui.js';
 import { shareTrade } from './share.js';
 import { panzoom, redraw } from './draw.js';
 
@@ -43,7 +43,7 @@ async function showDetail(L, body, id) {
       <div class="td-hero"><div><div class="lbl">${esc(relDay(t.date))}${t.time ? ' · ' + esc(t.time) : ''}${t.timeOut ? '–' + esc(t.timeOut) : ''}</div>
         <div class="big mono ${tone(v ?? r)}" style="margin-top:10px">${v != null ? fu(v) : r == null ? 'Open' : fR(r)}</div><div class="mono t2" style="margin-top:6px">${cfg.unit === 'R' ? f$(u) : fR(r)}</div></div>
         <span class="pill c" style="--c:${o === 'win' ? 'var(--green)' : o === 'loss' ? 'var(--red)' : 'var(--t2)'}">${{ win: 'Win', loss: 'Loss', be: 'Breakeven', open: 'Open' }[o]}</span></div>
-      <div class="td-meta">${[t.instrument, d ? (d > 0 ? 'Long' : 'Short') : '', t.session, t.grade && 'Grade ' + t.grade, t.bias && 'Bias ' + t.bias, t.htf && t.ltf ? `${t.htf} → ${t.ltf}` : t.htf || t.ltf, !bt && acctName(t)].filter(Boolean).map(x => `<span class="pill">${esc(x)}</span>`).join('')}
+      <div class="td-meta">${t.setup && !bt ? `<button class="pill c" style="--c:var(--ac2)" data-act="setup" data-k="${esc(t.setup)}" data-tip="How this setup does">${icon('book', 12)} ${esc(t.setup)}</button>` : ''}${[t.instrument, d ? (d > 0 ? 'Long' : 'Short') : '', t.session, t.grade && 'Grade ' + t.grade, t.bias && 'Bias ' + t.bias, t.htf && t.ltf ? `${t.htf} → ${t.ltf}` : t.htf || t.ltf, !bt && acctName(t)].filter(Boolean).map(x => `<span class="pill">${esc(x)}</span>`).join('')}
         ${bt ? `<span class="pill c" style="--c:var(--amber)">Backtest · ${esc(acctName(t))}</span>` : ''}
         ${t.rules === false ? '<span class="pill c" style="--c:var(--red)">Rule broken</span>' : '<span class="pill c" style="--c:var(--green)">Rules followed</span>'}</div>
       ${imgs.length ? `<div class="gal"><button class="gal-main" id="gm" aria-label="Open chart full screen"><img src="${imgs[0].data}" alt="Chart">${imgs[0].tf ? `<span class="pill gal-tf">${esc(imgs[0].tf)}</span>` : ''}</button>
@@ -232,7 +232,7 @@ function mountForm(L, body, t, imgs, done) {
     // Day limits, not counting this trade. Backtests never count.
     const others = S.trades.filter(x => x.date === o.date && x.id !== o.id && x.test !== 'back'), ds = stats(others), fw = [];
     if (o.test !== 'back' && cfg.dailyLossR && ds.totR <= -cfg.dailyLossR) fw.push(['', `Daily loss limit already hit on this day (${fR(ds.totR)}). Logging a trade you already took is fine, but don’t take a new one.`]);
-    if (o.test !== 'back' && cfg.maxTrades && others.length >= cfg.maxTrades) fw.push(['amber', `${others.length} trades already logged this day. Your max is ${cfg.maxTrades}.`]);
+    if (o.test !== 'back' && cfg.maxTrades && others.length >= cfg.maxTrades) fw.push(['amber', `${plural(others.length, 'trade')} already logged this day. Your max is ${cfg.maxTrades}.`]);
     $('#fw', f).innerHTML = fw.map(([c, m]) => `<div class="warn ${c}" style="margin:0 0 6px">${icon('alert', 16)}<span>${m}</span></div>`).join('');
     $('#mc', f).textContent = `${o.model.length}/${model.length}`;
     $('#tdc', f).innerHTML = side(o);

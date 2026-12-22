@@ -20,6 +20,7 @@ import { openNote } from './notes.js';
 import { openProfile, backup } from './profile.js';
 import { openPalette } from './palette.js';
 import { shareWeek } from './share.js';
+import { openPattern, openSetup } from './insight.js';
 
 const PAGES = { home, session, journal, trades, stats: analytics, markets, prop, study, map, backtest };
 export const NAV = [['home', 'Dashboard', 'home'], ['session', 'Start session', 'play'], ['journal', 'Journal', 'journal'], ['trades', 'My trades', 'trades'],
@@ -94,6 +95,8 @@ function act(k, d = {}) {
     case 'drawer-l': return todayDrawer();
     case 'drawer-r': return marketDrawer();
     case 'calc': return openCalc();
+    case 'pattern': return openPattern(d.k);
+    case 'setup': return openSetup(d.k, demoId() && current());
     case 'import': return importCSV(demoId());
     case 'customize': return nav('home').then(customize);
     case 'share-week': return shareWeek(d.week || mondayOf(today()));

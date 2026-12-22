@@ -2,7 +2,7 @@
 import { chrono, rOf, usdOf, riskOf, dirOf, stopPts, minutesBetween, ymd, addDays, orphans, READY } from './core.js';
 
 // ---------- settings (small, sync access → localStorage) ----------
-export const WIDGETS = ['hello', 'hero', 'perf', 'curve', 'mind', 'days', 'market', 'cal', 'split', 'heat', 'spread', 'week', 'world', 'live', 'recent'];
+export const WIDGETS = ['hello', 'hero', 'perf', 'curve', 'mind', 'insight', 'days', 'market', 'cal', 'split', 'heat', 'spread', 'week', 'world', 'live', 'recent'];
 const DEF = {
   name: '', account: null, riskPct: 1, maxRiskPct: 2, dailyLossR: 2, maxTrades: 3, riskUsd: null,
   pv: { NQ: 20, MNQ: 2, USTEC: 1 },
@@ -21,6 +21,8 @@ const DEF = {
   cols: ['time', 'inst', 'dir', 'session', 'setup', 'grade', 'entry', 'exit', 'size', 'r', 'usd', 'rules', 'img'],
   props: [], study: { min: 0, sessions: 0, yt: '' },
 };
+// A saved order, plus widgets added since then: each goes in after the one it follows by default.
+const dashOrder = saved => WIDGETS.reduce((o, w, i) => { if (!o.includes(w)) o.splice(o.indexOf(WIDGETS[i - 1]) + 1, 0, w); return o; }, [...new Set(saved.filter(w => WIDGETS.includes(w)))]);
 export const cfg = (() => {
   let raw = {};
   try { raw = JSON.parse(localStorage.getItem('cfg') || '{}') || {}; } catch { /* corrupt → defaults */ }
@@ -34,7 +36,7 @@ export const cfg = (() => {
     c.emotions = [...new Set([...raw.emotions.filter(e => !bad.has(e)), ...DEF.emotions])];
   }
   const d = raw.dash || {};
-  c.dash = { order: [...new Set([...(d.order || []).filter(w => WIDGETS.includes(w)), ...WIDGETS])], hidden: (d.hidden || []).filter(w => WIDGETS.includes(w)) };
+  c.dash = { order: dashOrder(d.order || []), hidden: (d.hidden || []).filter(w => WIDGETS.includes(w)) };
   if (!raw.demos?.length) c.demos = [{ id: 'demo', name: 'Backtesting', size: c.account || 10000 }]; // there is always one to log into
   return c;
 })();
@@ -232,6 +234,7 @@ export async function importJSON(text) {
     const demos = (Array.isArray(d.cfg.demos) ? d.cfg.demos : []).filter(x => typeof x?.id === 'string' && x.id && n(x.size) > 0).map(x => ({ id: x.id.slice(0, 40), name: str(x.name, 60) || 'Backtesting', size: x.size }));
     cfg.demos = [...demos, ...cfg.demos.filter(x => !demos.some(y => y.id === x.id))];
     for (const k of ['min', 'sessions']) if (n(d.cfg.study?.[k]) != null) cfg.study[k] = Math.max(cfg.study[k] || 0, n(d.cfg.study[k]));
+    for (const [k, v] of Object.entries(d.cfg.study?.log || {})) if (/^\d{4}-\d\d-\d\d$/.test(k) && v > 0) cfg.study.log = { ...cfg.study.log, [k]: Math.max(cfg.study.log?.[k] || 0, +v) };
     if (!cfg.study.yt) cfg.study.yt = str(d.cfg.study?.yt, 300); // checked again when it is shown
     // How the app looks and what is shown where.
     const word = v => typeof v === 'string' && /^[a-z]{2,12}$/.test(v), hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
@@ -245,8 +248,7 @@ export async function importJSON(text) {
     if (arr(d.cfg.cols).length) cfg.cols = arr(d.cfg.cols);
     if (Array.isArray(d.cfg.formHide)) cfg.formHide = arr(d.cfg.formHide);
     if (d.cfg.dash && typeof d.cfg.dash === 'object') {
-      const w = v => [...new Set(arr(v).filter(x => WIDGETS.includes(x)))];
-      cfg.dash = { order: [...new Set([...w(d.cfg.dash.order), ...WIDGETS])], hidden: w(d.cfg.dash.hidden) };
+      cfg.dash = { order: dashOrder(arr(d.cfg.dash.order)), hidden: arr(d.cfg.dash.hidden).filter(x => WIDGETS.includes(x)) };
     }
     saveCfg();
   }

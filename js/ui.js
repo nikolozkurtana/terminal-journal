@@ -11,6 +11,7 @@ export const fR = (r, d = 2) => (!ok(r) ? '—' : sgn(r) + Math.abs(r).toFixed(d
 export const f$ = (v, signed = true) => (!ok(v) ? '—' : cfg.priv ? '$•••' : (signed ? sgn(v) : v < 0 ? '−' : '') + '$' +
   Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: Math.abs(v) < 10 ? 2 : 0 }));
 export const fN = (v, d = 2) => (!ok(v) ? '—' : (+v.toFixed(d)).toLocaleString('en-US', { maximumFractionDigits: d }));
+export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 export const pct = (v, d = 0) => (!ok(v) ? '—' : (v * 100).toFixed(d) + '%');
 export const fP = (v, d = 2) => (!ok(v) ? '—' : sgn(v) + Math.abs(v).toFixed(d) + '%');
 // A trade's result in the unit picked in the corner: R, $ or % of its account.
@@ -143,8 +144,8 @@ export function pushLayer(html, { cls = '', guard, onClose } = {}) {
 export const topLayer = () => stack[stack.length - 1];
 export const layerCount = () => stack.length;
 let waiters = [];
-// Resolves once the top layer is really gone (history.back is async).
-export const closeLayer = () => new Promise(r => { if (!stack.length) return r(); waiters.push(r); history.back(); });
+// Resolves once the top layer is really gone (history.back is async). A second call before that (a double click) must not step back again: that would leave the page.
+export const closeLayer = () => new Promise(r => { if (!stack.length) return r(); if (waiters.push(r) === 1) history.back(); });
 export async function closeAll() { while (stack.length) { const n = stack.length; await closeLayer(); if (stack.length >= n) break; } }
 // Called on popstate: closes layers above the depth the history now points at.
 export function syncLayers() {
@@ -266,7 +267,7 @@ export function mountCurve(el, pts, { c = '#22d3ee', fmt = v => fR(v) } = {}) {
     <polygon points="0,${H} ${line} ${W},${H}" fill="url(#${gid})"/>
     <polyline points="${line}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" style="filter:drop-shadow(0 0 6px ${c})"/></svg>
     <div class="x"></div><div class="p"></div></div>
-    <div class="curve-meta"><span class="cm-l">${pts.length} trades</span><span>peak ${fmt(Math.max(...vals))} · now <span class="${tone(vals.at(-1))}">${fmt(vals.at(-1))}</span></span></div>`;
+    <div class="curve-meta"><span class="cm-l">${plural(pts.length, 'trade')}</span><span>peak ${fmt(Math.max(...vals))} · now <span class="${tone(vals.at(-1))}">${fmt(vals.at(-1))}</span></span></div>`;
   const box = $('.curve', el), x = $('.x', el), p = $('.p', el), meta = $('.cm-l', el);
   box.onpointermove = e => {
     const r = box.getBoundingClientRect(), i = Math.round(((e.clientX - r.left) / r.width) * (pts.length - 1));
@@ -275,7 +276,7 @@ export function mountCurve(el, pts, { c = '#22d3ee', fmt = v => fR(v) } = {}) {
     box.classList.add('hov');
     meta.innerHTML = `${esc(q.label || '')} · <span class="${tone(q.cum)}">${fmt(q.cum)}</span>${q.dd < -1e-9 ? ` · <span class="dn">DD ${fmt(q.dd)}</span>` : ''}`;
   };
-  box.onpointerleave = () => { box.classList.remove('hov'); meta.textContent = `${pts.length} trades`; };
+  box.onpointerleave = () => { box.classList.remove('hov'); meta.textContent = `${plural(pts.length, 'trade')}`; };
 }
 
 // ---------- images ----------

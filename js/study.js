@@ -1,8 +1,8 @@
 // Study room: the notes library (moved here from the Journal), a focus timer, "close the door" mode,
 // ambient sound made in the browser, a daily line, a study video and a study level.
-import { ymd, noteImgs, notePlain } from './core.js';
+import { ymd, addDays, mondayOf, noteImgs, notePlain } from './core.js';
 import { S, cfg, saveCfg, getImg } from './db.js';
-import { $, $$, esc, icon, seg, pushLayer, toast, relDay, initials } from './ui.js';
+import { $, $$, esc, icon, seg, pushLayer, toast, relDay, plural, dateLabel, today, initials } from './ui.js';
 import { catColor } from './parts.js';
 import { openNote, addFolder, renameFolder, removeFolder, moveNote } from './notes.js';
 
@@ -57,7 +57,8 @@ const IDEAS = ['My A+ setup', 'Rules I never break', 'Mistakes I keep repeating'
 
 // ---------- module state: the timer and the sound outlive the page ----------
 const R = 52, C = 2 * Math.PI * R, TITLE = /^⏱ [\d:]+ · /, KINDS = ['rain', 'brown', 'white'], LEN = { white: 5, brown: 11, drops: 9 };
-const T = { dur: 25 * 6e4, left: 25 * 6e4, end: 0, run: false };
+const T = { dur: 25 * 6e4, left: 25 * 6e4, end: 0, run: false }; // kept in localStorage 'timer', so a reload or a closed window doesn't lose the session
+const kept = () => { try { return JSON.parse(localStorage.getItem('timer')); } catch { return null; } };
 const bufs = {};
 let tick = null, ac = null, out = null, cur = null, playing = '', qOff = 0, root = null, nq = '', cat = '';
 
@@ -98,6 +99,7 @@ function paint() {
   document.title = T.run ? `⏱ ${mmss(l)} · ${base}` : base;
 }
 function sync() {
+  localStorage.setItem('timer', JSON.stringify(T));
   paint();
   $$('[data-tcard]').forEach(el => (el.innerHTML = timerCard()));
   $$('.focus [data-tctl]').forEach(el => (el.innerHTML = ctl()));
@@ -120,26 +122,38 @@ function step() {
   paint();
   if (!T.run) halt();
 }
+// Minutes studied: the total, and per day for the week chart.
+function credit(m) {
+  const s = cfg.study, d = today(), old = addDays(d, -370);
+  s.min = Math.round(s.min || 0) + m;
+  s.log = Object.fromEntries(Object.entries({ ...s.log, [d]: (s.log?.[d] || 0) + m }).filter(([k]) => k > old));
+  saveCfg();
+  $$('[data-level]').forEach(el => (el.innerHTML = levelHtml()));
+}
 function finish() {
-  const m = Math.round(T.dur / 6e4);
+  const m = Math.round(T.dur / 6e4), k = kept(), mine = k?.run && k.end === T.end, late = Date.now() - T.end > 6e4; // not mine: a second window has already counted it
   halt(); T.run = false; T.left = T.dur;
-  cfg.study.min = Math.round(cfg.study.min || 0) + m; cfg.study.sessions = (cfg.study.sessions || 0) + 1; saveCfg();
+  if (!mine) return sync();
+  cfg.study.sessions = (cfg.study.sessions || 0) + 1; credit(m);
   if (!sched || ac.currentTime < sched.at - 1) { unchime(); chime(); } // the queued chime has played, unless the audio clock stalled
   sched = null; sync();
-  $$('[data-level]').forEach(el => (el.innerHTML = levelHtml()));
-  toast(`Focus session done · ${m} min added to your study time`);
+  toast(`${late ? 'Your focus session ended while the app was closed' : 'Focus session done'} · ${m} min added to your study time`, { ms: 6000 });
 }
 function setDur(m, rerender = true) {
   if (T.run || !(m >= 1 && m <= 240)) return;
   T.dur = T.left = Math.round(m) * 6e4;
   if (rerender) return sync();
-  paint();
+  localStorage.setItem('timer', JSON.stringify(T)); paint();
   $$('[data-seg="tmin"] button').forEach(b => b.classList.toggle('on', +b.dataset.v === m));
 }
 function timerAct(k) {
   ensureAudio(); // a click is the moment browsers allow sound: the chime at the end needs it
   if (k === 'go') { if (T.run) { T.left = Math.max(0, T.end - Date.now()); T.run = false; halt(); unchime(); sync(); } else start(); }
-  else if (k === 'reset') { halt(); unchime(); T.run = false; T.left = T.dur; sync(); }
+  else if (k === 'reset') {
+    const m = Math.floor((T.dur - left()) / 6e4); // stopping early keeps what you did
+    halt(); unchime(); T.run = false; T.left = T.dur; sync();
+    if (m >= 5) { credit(m); toast(`${m} min added to your study time`); }
+  }
   else if (k === 'door') door();
 }
 
@@ -255,7 +269,7 @@ function setVol(v) {
 const soundCard = () => `<div class="card-h"><h3><span class="dotc" style="--c:var(--cyan)"></span>Ambience</h3><span class="lbl">made in your browser</span></div>
   <div data-sound>${soundTiles()}</div>
   <label style="display:flex;align-items:center;gap:10px;margin-top:12px;color:var(--t3)">${icon('music', 15)}
-    <input type="range" min="0" max="100" value="${Math.round(vol() * 100)}" data-vol aria-label="Ambience volume" style="flex:1;accent-color:var(--ac)"></label>`;
+    <input type="range" min="0" max="100" value="${Math.round(vol() * 100)}" data-vol aria-label="Ambience volume" style="flex:1;--v:${Math.round(vol() * 100)}%"></label>`;
 
 // ---------- the daily line ----------
 const qIdx = () => (Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5) + qOff) % QUOTES.length;
@@ -280,8 +294,14 @@ function levelHtml() {
   const m = Math.round(cfg.study.min || 0), lv = studyLevel(m);
   return `<div class="lvl"><b class="lvl-n" style="--p:${(lv.pct * 100).toFixed(1)}" aria-label="Level ${lv.n}, ${Math.round(lv.pct * 100)}% to the next">${lv.n}</b><div style="flex:1;min-width:0">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-weight:560">${lv.name}</span><span class="lbl">Study level</span></div>
-    <div class="t3" style="font-size:11.5px;margin-top:5px">${hm(m)} studied · ${cfg.study.sessions || 0} sessions</div>
-    <div class="t3" style="font-size:11.5px;margin-top:2px">${hm(lv.toNext)} to level ${lv.n + 1}${LEVELS[lv.n] ? ` · ${LEVELS[lv.n]}` : ''}</div></div></div>`;
+    <div class="t3" style="font-size:11.5px;margin-top:5px">${hm(m)} studied · ${plural(cfg.study.sessions || 0, 'session')}</div>
+    <div class="t3" style="font-size:11.5px;margin-top:2px">${hm(lv.toNext)} to level ${lv.n + 1}${LEVELS[lv.n] ? ` · ${LEVELS[lv.n]}` : ''}</div></div></div>${weekHtml()}`;
+}
+
+// This week, a bar per day.
+function weekHtml() {
+  const L = cfg.study.log || {}, td = today(), ds = [...Array(7)].map((_, i) => addDays(mondayOf(td), i)), mx = Math.max(60, ...ds.map(d => L[d] || 0)), sum = ds.reduce((s, d) => s + (L[d] || 0), 0);
+  return `<div class="stw-h"><span>This week</span><b class="mono">${hm(sum)}</b></div><div class="stw">${ds.map(d => `<div class="${d === td ? 'now' : ''}" data-tip="${esc(dateLabel(d))}\n${L[d] ? hm(L[d]) + ' studied' : 'Nothing yet'}"><span><i style="height:${L[d] ? Math.max(6, (L[d] / mx) * 100) : 0}%"></i></span><small>${dateLabel(d, { weekday: 'narrow' })}</small></div>`).join('')}</div>`;
 }
 
 // ---------- notes library: folders (cfg.categories) with their notes; drag a card onto a folder to move it ----------
@@ -309,7 +329,7 @@ function notesHtml() {
   if (q || cat) {
     const ns = all.filter(n => (!cat || inFolder(n, cat)) && (!q || `${n.title} ${notePlain(n.body)} ${n.cat} ${(n.tags || []).join(' ')}`.toLowerCase().includes(q)));
     const pin = q ? [] : ns.filter(n => n.pinned);
-    return sec('Pinned', pin) + sec(q ? (ns.length === 1 ? '1 note' : `${ns.length} notes`) : 'Notes', q ? ns : ns.filter(n => !n.pinned))
+    return sec('Pinned', pin) + sec(q ? plural(ns.length, 'note') : 'Notes', q ? ns : ns.filter(n => !n.pinned))
       || `<div class="card sec"><p class="empty" style="margin:0">${q ? 'No notes match.' : 'This folder is empty. Drag a note onto it, or start one here.'}</p>
         ${q ? '' : `<button class="btn ac sm" data-act="new-note" data-cat="${cat === UNF ? '' : esc(cat)}" style="margin-top:12px">${icon('plus', 13)} New note here</button>`}</div>`;
   }
@@ -371,7 +391,7 @@ function onInput(e) {
   else if (p) setDur(+p.dataset.v);
   else if (t.matches('[data-tcustom]')) setDur(+t.value, false);
   else if (s) setSound(s.dataset.v);
-  else if (t.matches('[data-vol]')) setVol(+t.value / 100);
+  else if (t.matches('[data-vol]')) { t.style.setProperty('--v', t.value + '%'); setVol(+t.value / 100); }
 }
 function onSubmit(e) {
   const f = e.target.closest('[data-yt]');
@@ -381,6 +401,12 @@ function onSubmit(e) {
   if (!src) return toast('That isn’t a YouTube video or playlist link', { err: true });
   cfg.study.yt = src; saveCfg(); // stored already normalised: short, and re-checked when shown
   $('#syt', root).innerHTML = ytCard();
+}
+
+// Pick the timer up where it was. If it ran out in the meantime, step() finishes it a second from now.
+{
+  const k = kept();
+  if (k?.dur >= 6e4 && k.dur <= 240 * 6e4 && k.left >= 0 && k.left <= k.dur) { Object.assign(T, { dur: k.dur, left: k.left, end: +k.end || 0, run: !!k.run }); if (T.run) tick = setInterval(step, 1000); }
 }
 
 export default {
@@ -398,10 +424,10 @@ export default {
         </section>
         <aside class="study-side" aria-label="Focus tools" style="display:flex;flex-direction:column;gap:14px">
           <div class="card" style="--i:1" data-tcard>${timerCard()}</div>
-          <div class="card" style="--i:2">${soundCard()}</div>
-          <div class="card" style="--i:3">${quoteCard()}</div>
-          <div class="card" style="--i:4" id="syt">${ytCard()}</div>
-          <div class="card" style="--i:5" data-level>${levelHtml()}</div>
+          <div class="card" style="--i:2" data-level>${levelHtml()}</div>
+          <div class="card" style="--i:3">${soundCard()}</div>
+          <div class="card" style="--i:4">${quoteCard()}</div>
+          <div class="card" style="--i:5" id="syt">${ytCard()}</div>
         </aside></div></div>`;
     el.onclick = onClick; el.oninput = onInput; el.onsubmit = onSubmit;
     for (const t of ['dragstart', 'dragend', 'dragover', 'dragleave', 'drop']) el['on' + t] = onDrag;

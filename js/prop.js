@@ -1,7 +1,7 @@
 // Prop desk: evaluation and funded accounts with live limits, pass odds and payouts, plus the risk calculator.
 import { S, cfg, saveCfg, instruments } from './db.js';
 import { usdOf, passOdds, sizeFor, money } from './core.js';
-import { $, $$, esc, icon, sheet, closeLayer, toast, kpi, f$, fN, pct, tone, num, uid, today, dateLabel, seg, segVal, tog } from './ui.js';
+import { $, $$, esc, icon, sheet, closeLayer, toast, kpi, f$, fN, pct, plural, tone, num, uid, today, dateLabel, seg, segVal, tog } from './ui.js';
 
 // Generic sizes with typical rules; every number stays editable.
 const PRESETS = [['25K', { size: 25000, target: 1500, dd: 1500, daily: 500 }], ['50K', { size: 50000, target: 3000, dd: 2500, daily: 1100 }],
@@ -10,7 +10,6 @@ const isDate = s => /^\d{4}-\d\d-\d\d$/.test(s || '');
 const byDate = (a, b) => a.date.localeCompare(b.date);
 const commit = () => { saveCfg(); dispatchEvent(new Event('cfg')); }; // main.js re-renders the page and the mailbox badge
 const bar = (f, c) => `<div class="pbar"><i style="width:${(Math.max(0, Math.min(1, f || 0)) * 100).toFixed(1)}%;--c:${c}"></i></div>`;
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // Where an account stands: its closed live trades and payouts replayed in date order.
 export function acctState(p, trades = S.trades, day = today()) {

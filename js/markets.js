@@ -75,7 +75,7 @@ function calCard() {
   return `${list.length ? evList(ahead.length ? ahead : list) : '<p class="empty">Nothing this week for that filter.</p>'}
     <p class="hint" style="margin-top:12px">Times are yours (${esc(tz)}). Updated ${C.at ? new Date(C.at).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}.</p>`;
 }
-const redLine = () => { const r = nextRed(); return r ? `<span class="sc red">${icon('alert', 13)}${esc(r.country)} ${esc(r.title)}<small>${countdown(r.at - Date.now())}</small></span>` : ''; };
+const redLine = () => { const r = nextRed(); return r ? `<span class="sc red">${icon('alert', 13)}<span title="${esc(r.title)}">${esc(r.country)} ${esc(r.title)}</span><small>${countdown(r.at - Date.now())}</small></span>` : ''; };
 
 function render(el) {
   root = el;

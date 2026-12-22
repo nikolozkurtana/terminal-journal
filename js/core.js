@@ -349,6 +349,33 @@ export function habits(ts, { maxTrades = 0, maxRiskPct = 0, account = 0 } = {}) 
   return Object.fromEntries(Object.entries(H).map(([k, a]) => [k, { n: a.length, r: sumR(a), usd: sumU(a), avg: a.length ? sumR(a) / a.length : null, ts: a }]));
 }
 
+// ---------- findings: kinds of trades that did better or worse than all your others ----------
+// dims: [id, t => name | names | nothing]. The gap in average R is measured against the normal spread of your trades (z);
+// a small gap, or one from a handful of trades, is left out because luck explains it. Results: strongest first, no repeats.
+export function findings(ts, dims, { min = 6, z0 = 2 } = {}) {
+  const c = ts.filter(isClosed), rs = c.map(rOf), all = avg(rs), out = [];
+  let checked = 0;
+  if (c.length < min * 2) return { checked, list: [], n: c.length };
+  const sd = Math.sqrt(sum(rs.map(r => (r - all) ** 2)) / (c.length - 1)), tot = sum(rs);
+  for (const [dim, key] of dims) for (const g of group(c, key)) {
+    const m = c.length - g.closed;
+    if (g.k === '—' || g.closed < min || m < min) continue;
+    checked++;
+    const rest = (tot - g.totR) / m, z = sd ? (g.avgR - rest) / (sd * Math.sqrt(1 / g.closed + 1 / m)) : 0;
+    if (Math.abs(z) >= z0) out.push({ dim, k: g.k, n: g.closed, avg: g.avgR, rest, z, win: g.win, tot: g.totR, ts: g.ts, set: new Set(g.ts) });
+  }
+  out.sort((a, b) => Math.abs(b.z) - Math.abs(a.z) || a.n - b.n);
+  // Take away what each listed finding explains, then see whether the next one still stands. That drops "Tuesdays" when only
+  // London on Tuesdays is bad, and "Shorts" once "Longs" is listed.
+  const list = [], res = new Map(c.map((t, i) => [t, rs[i]]));
+  for (const f of out) {
+    const a = avg(f.ts.map(t => res.get(t))), b = avg(c.filter(t => !f.set.has(t)).map(t => res.get(t)));
+    if (((a - b) * Math.sign(f.z)) / (sd * Math.sqrt(1 / f.n + 1 / (c.length - f.n))) < 1.5) continue;
+    list.push(f); for (const t of f.ts) res.set(t, res.get(t) - (a - b));
+  }
+  return { checked, list, n: c.length };
+}
+
 // ---------- edge score 0–100 ----------
 const clamp01 = v => Math.max(0, Math.min(1, v));
 export function edgeScore(ts) {

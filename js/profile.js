@@ -2,7 +2,7 @@
 import { S, cfg, saveCfg, exportJSON, exportCSV, importJSON, storageInfo } from './db.js';
 import { progress, RANKS } from './core.js';
 import { applyLooks } from './looks.js';
-import { $, $$, esc, icon, sheet, toast, num, initials, f$, fN, dateLabel } from './ui.js';
+import { $, $$, esc, icon, sheet, toast, num, initials, plural, f$, fN, dateLabel } from './ui.js';
 
 let installEvt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
@@ -48,7 +48,7 @@ export function openProfile() {
     <div class="sheet-b">
       <div class="pf-top"><span class="av lg" id="pav">${esc(initials(cfg.name))}</span><div style="flex:1;min-width:0">
         <input class="inp pf-name" id="pn" value="${esc(cfg.name)}" placeholder="Your name" maxlength="60" aria-label="Your name" autocomplete="given-name">
-        <small class="t3">${live.length} trades · ${Object.keys(S.days).length} journal days · ${S.notes.length} notes${first ? ' · since ' + dateLabel(first, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</small></div></div>
+        <small class="t3">${plural(live.length, 'trade')} · ${plural(Object.keys(S.days).length, 'journal day')} · ${plural(S.notes.length, 'note')}${first ? ' · since ' + dateLabel(first, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</small></div></div>
 
       <div class="f-sec"><div class="rank"><span class="rank-ic">${icon('trophy', 24)}</span><div style="flex:1;min-width:0">
           <div class="lbl">Rank ${p.ri + 1} of ${RANKS.length}</div><b style="display:block;font-size:21px;letter-spacing:-.02em;margin-top:2px">${p.rank}</b>
@@ -124,7 +124,7 @@ export function openProfile() {
     if (e.target.id !== 'pr' || !e.target.files[0]) return;
     const file = e.target.files[0]; e.target.value = '';
     if (!confirm(`Restore “${file.name}”?\n\nIts trades, days and notes are added to this journal. Items that already exist here are replaced by the backup’s version.`)) return;
-    try { const n = await importJSON(await file.text()); clearTimeout(timer); timer = null; draw(); applyLooks(); toast(`Restored ${n.trades} trades, ${n.days} days, ${n.notes} notes`); }
+    try { const n = await importJSON(await file.text()); clearTimeout(timer); timer = null; draw(); applyLooks(); toast(`Restored ${plural(n.trades, 'trade')}, ${plural(n.days, 'day')}, ${plural(n.notes, 'note')}`); }
     catch (err) { toast(err.message, { err: true }); }
   });
   body.addEventListener('click', async e => {

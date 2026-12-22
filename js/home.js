@@ -1,10 +1,11 @@
 // Dashboard: widgets you can show, hide and reorder (cfg.dash). Every result follows the R / $ / % toggle; backtests stay out.
 import { stats, statsU, group, rOf, isClosed, outcome, addDays, mondayOf, parseYmd, MARKETS, KILLZONES, windowsIn, partsIn, readiness, readyWord, habits, progress, dayStreak, hasPlan, histogram, isOpen } from './core.js';
 import { S, cfg, saveCfg, WIDGETS, sessionDay } from './db.js';
-import { $, esc, fR, fu, uv, pct, tone, icon, kpi, gauge, donut, spark, smooth, mountCurve, sheet, seg, segVal, tog, today, dateLabel, timeIn, countdown, elapsed } from './ui.js';
+import { $, esc, fR, fu, uv, pct, plural, tone, icon, kpi, gauge, donut, spark, smooth, mountCurve, sheet, seg, segVal, tog, today, dateLabel, timeIn, countdown, elapsed } from './ui.js';
 import { tradeItem, greet, gmt } from './parts.js';
 import { cal, nextRed } from './markets.js';
 import { mountWorld } from './world.js';
+import { patternCard } from './insight.js';
 
 const live = () => S.trades.filter(t => t.test !== 'back');
 const dot = c => `<span class="dotc" style="--c:${c}"></span>`;
@@ -67,7 +68,7 @@ function perf() {
     ${kpi({ v: pct(s.win), label: 'Win rate', sub: `${s.w}W · ${s.l}L · ${s.be}BE`, c: 'var(--green)', g: gauge(s.win ?? 0, { c: 'var(--green)', w: 56, sw: 10 }), bars: wk.map(w => w.s.win || 0), tips: wk.map(w => tip(x => pct(x.s.win) + ' win', w)) })}
     ${kpi({ v: s.pf == null ? '—' : s.pf === Infinity ? '∞' : s.pf.toFixed(2), label: 'Profit factor', sub: 'Money won for each unit lost', c: 'var(--blue)', g: gauge(pf(s.pf) / 3, { c: 'var(--blue)', w: 56, sw: 10 }), bars: wk.map(w => pf(w.s.pf)), tips: wk.map(w => tip(x => 'PF ' + (x.s.pf == null ? '—' : x.s.pf === Infinity ? '∞' : x.s.pf.toFixed(2)), w)) })}
     ${kpi({ v: fu(u.avg), label: 'Expectancy', sub: 'Average per trade', badge: u.best != null ? 'best ' + fu(u.best, 1) : '', c: 'var(--orange)', bars: wk.map(w => w.u.avg || 0), tips: wk.map(w => tip(x => 'avg ' + fu(x.u.avg), w)) })}
-    ${kpi({ v: pct(s.rules), label: 'Rules followed', sub: s.nBroke ? `${s.nBroke} broken · cost ${fR(s.sumBroke)}` : 'Clean so far', c: 'var(--violet)', g: gauge(s.rules ?? 0, { c: 'var(--violet)', w: 56, sw: 10 }), bars: wk.map(w => w.s.rules || 0), tips: wk.map(w => tip(x => pct(x.s.rules) + ' kept', w)) })}</div>`;
+    ${kpi({ v: pct(s.rules), label: 'Rules followed', sub: s.nBroke ? `${s.nBroke} broken · ${s.sumBroke < 0 ? 'cost' : 'made'} ${fR(Math.abs(s.sumBroke)).replace('+', '')}` : 'Clean so far', c: 'var(--violet)', g: gauge(s.rules ?? 0, { c: 'var(--violet)', w: 56, sw: 10 }), bars: wk.map(w => w.s.rules || 0), tips: wk.map(w => tip(x => pct(x.s.rules) + ' kept', w)) })}</div>`;
 }
 const curve = () => `<div class="card">${head('var(--cyan)', 'Equity curve', 'Every closed live trade, drawdown in red', more('stats', 'Analytics'))}<div id="w-curve"></div></div>`;
 function mind() {
@@ -78,14 +79,14 @@ function mind() {
   const row = (k, x) => `<div class="kvl" style="padding:5px 0"><span>${k}</span><b class="${x.n ? 'dn' : ''}">${x.n}${x.n ? ` · ${fR(x.r)}` : ''}</b></div>`;
   return `<div class="card mind">${head('var(--violet)', 'Mindset', '', more('stats/mind', 'More'))}
     <a class="gwrap" href="#/session" style="margin-top:-14px">${gauge(sc == null ? 0 : sc / 10, { c: gc, w: 240, sw: 9 })}<div class="gv"><b>${sc == null ? '—' : sc.toFixed(1)}</b><small>${sc == null ? 'Rate today’s readiness' : readyWord(sc) + ' today'}</small></div></a>
-    <div><div class="lbl" style="margin-bottom:8px">Rules · last ${last.length || 0} trades</div><div class="segbar">${last.map(t => `<i class="${t.rules === false ? 'hot' : 'on'}" data-tip="${esc(dateLabel(t.date))} · ${t.rules === false ? 'rule broken' : 'rules kept'}"></i>`).join('') || '<i></i>'.repeat(12)}</div></div>
+    <div><div class="lbl" style="margin-bottom:8px">Rules · last ${plural(last.length || 0, 'trade')}</div><div class="segbar">${last.map(t => `<i class="${t.rules === false ? 'hot' : 'on'}" data-tip="${esc(dateLabel(t.date))} · ${t.rules === false ? 'rule broken' : 'rules kept'}"></i>`).join('') || '<i></i>'.repeat(12)}</div></div>
     <div><div class="lbl" style="margin-bottom:2px">This month</div>${row('Revenge trades', h.revenge)}${row('Trades on tilt', h.tilt)}${row('FOMO entries', h.fomo)}${row('Over the trade limit', h.over)}
       ${hurt ? `<div class="kvl" style="padding:5px 0"><span>Felt most</span><b>${esc(hurt.k)} · ${hurt.n}×</b></div>` : ''}</div></div>`;
 }
 function days() {
   const list = [], had = new Set(live().map(t => t.date)); // a weekend day counts when it has trades: Friday's NY PM ends on Saturday here
-  for (let d = today(); list.length < 15; d = addDays(d, -1)) if (parseYmd(d).getDay() % 6 || had.has(d)) list.unshift(d);
-  return `<div class="card">${head('var(--green)', 'Last 15 trading days', '', more('journal', 'Journal'))}<div class="tiles">${list.map(d => {
+  for (let d = today(); list.length < 18; d = addDays(d, -1)) if (parseYmd(d).getDay() % 6 || had.has(d)) list.unshift(d);
+  return `<div class="card">${head('var(--green)', 'Last 18 trading days', '', more('journal', 'Journal'))}<div class="tiles">${list.map(d => {
     const ts = live().filter(t => t.date === d), u = statsU(ts, uv), cls = !ts.length ? '' : u.tot > 1e-9 ? 'g' : u.tot < -1e-9 ? 'r' : '';
     return `<button class="tile ${cls}" data-go="journal/${d}" data-tip="${esc(dateLabel(d))}\n${ts.length ? ts.length + ' trade' + (ts.length > 1 ? 's' : '') : 'No trades'}"><small>${dateLabel(d, { weekday: 'short', day: 'numeric' })}</small><b>${ts.length ? fu(u.tot, 1) : '—'}</b></button>`;
   }).join('')}</div></div>`;
@@ -132,7 +133,7 @@ function split() {
   const g = group(ts.filter(isClosed), 'setup').map(x => ({ ...x, u: statsU(x.ts, uv) })).sort((a, b) => b.u.tot - a.u.tot).slice(0, 6);
   return `<div class="card">${head('var(--violet)', 'Wins, losses and setups', 'Top setups with their running total')}
     <div class="donut">${donut([{ v: s.w, c: 'var(--green)' }, { v: s.l, c: 'var(--red)' }, { v: s.be, c: 'var(--t4)' }], { label: pct(s.win), sub: 'win rate' })}
-      <div>${g.map((x, i) => `<div class="sl" data-go="trades?setup=${encodeURIComponent(x.k)}" style="cursor:pointer" data-tip="${esc(x.k)}\n${x.n} trades · ${pct(x.win)} win"><i style="background:${SC[i]}"></i><span>${esc(x.k)}</span>${spark(x.u.pts.map(p => p.cum), SC[i])}<b class="${tone(x.u.tot)}">${fu(x.u.tot, 1)}</b></div>`).join('') || '<p class="empty">Setups rank here once trades close.</p>'}</div></div></div>`;
+      <div>${g.map((x, i) => `<div class="sl" ${x.k === '—' ? 'data-go="trades"' : `data-act="setup" data-k="${esc(x.k)}"`} style="cursor:pointer" data-tip="${esc(x.k)}\n${plural(x.n, 'trade')} · ${pct(x.win)} win"><i style="background:${SC[i]}"></i><span>${esc(x.k)}</span>${spark(x.u.pts.map(p => p.cum), SC[i])}<b class="${tone(x.u.tot)}">${fu(x.u.tot, 1)}</b></div>`).join('') || '<p class="empty">Setups rank here once trades close.</p>'}</div></div></div>`;
 }
 function heatW() {
   const ts = live().filter(isClosed), SS = ['Asia', 'London', 'NY AM', 'NY PM'], WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -140,12 +141,12 @@ function heatW() {
   const mx = Math.max(1e-9, ...cells.flat().map(c => Math.abs(c.v)));
   return `<div class="card">${head('var(--orange)', 'When you trade best', 'Weekday × session')}
     <div class="hm" style="grid-template-columns:38px repeat(4,minmax(0,1fr))"><div class="h"></div>${SS.map(x => `<div class="h">${x}</div>`).join('')}
-      ${cells.map(row => `<div class="h">${row[0].w}</div>${row.map(c => `<div data-go="trades?session=${encodeURIComponent(c.se)}" style="cursor:pointer;min-height:36px;background:${c.n ? heat(c.v, mx) : 'rgba(255,255,255,.025)'}" data-tip="${c.w} · ${c.se}\n${c.n ? `${fu(c.v)} · ${c.n} trades · ${pct(c.win)} win` : 'No trades'}">${c.n ? fu(c.v, 1) : ''}</div>`).join('')}`).join('')}</div></div>`;
+      ${cells.map(row => `<div class="h">${row[0].w}</div>${row.map(c => `<div data-go="trades?session=${encodeURIComponent(c.se)}" style="cursor:pointer;min-height:36px;background:${c.n ? heat(c.v, mx) : 'rgba(255,255,255,.025)'}" data-tip="${c.w} · ${c.se}\n${c.n ? `${fu(c.v)} · ${plural(c.n, 'trade')} · ${pct(c.win)} win` : 'No trades'}">${c.n ? fu(c.v, 1) : ''}</div>`).join('')}`).join('')}</div></div>`;
 }
 function spread() {
   const rs = live().filter(isClosed).map(rOf).filter(r => r != null), bins = histogram(rs, 0.5, -2, 4), mx = Math.max(1, ...bins.map(b => b.n));
   return `<div class="card">${head('var(--cyan)', 'Result spread', `${rs.length} closed trades, in R`)}
-    <div class="histo">${bins.map((b, i) => `<div data-tip="${i ? fR(b.from, 1) : '≤ ' + fR(b.to, 1)} ${i === bins.length - 1 ? 'and up' : 'to ' + fR(b.to, 1)}\n${b.n} trade${b.n === 1 ? '' : 's'}"><i class="${b.to <= 0 ? 'neg' : b.from < 0 ? 'be' : ''}" style="height:${Math.max(1.5, (b.n / mx) * 100)}%"></i><small>${b.from}</small></div>`).join('')}</div></div>`;
+    <div class="histo">${bins.map((b, i) => `<div data-tip="${i ? fR(b.from, 1) : '≤ ' + fR(b.to, 1)} ${i === bins.length - 1 ? 'and up' : 'to ' + fR(b.to, 1)}\n${b.n} trade${b.n === 1 ? '' : 's'}"><i class="${!b.n ? 'no' : b.to <= 0 ? 'neg' : b.from < 0 ? 'be' : ''}" style="height:${(b.n / mx) * 100}%"></i><small>${b.from}</small></div>`).join('')}</div></div>`;
 }
 function week() {
   const mon = mondayOf(today()), vals = [...Array(7)].map((_, i) => { const d = addDays(mon, i), ts = live().filter(t => t.date === d); return { d, n: ts.length, v: statsU(ts, uv).tot }; });
@@ -161,7 +162,7 @@ function world() {
 }
 function liveVs() {
   const L = S.trades.filter(t => t.test !== 'back'), B = S.trades.filter(t => t.test === 'back'), sl = stats(L), sb = stats(B);
-  const col = (name, ts, s) => { const u = statsU(ts, uv); return `<div><small>${name}</small><b class="${tone(u.tot)}">${ts.length ? fu(u.tot) : '—'}</b><span>${ts.length} trades · ${pct(s.win)} win · avg ${fu(u.avg)}</span></div>`; };
+  const col = (name, ts, s) => { const u = statsU(ts, uv); return `<div><small>${name}</small><b class="${tone(u.tot)}">${ts.length ? fu(u.tot) : '—'}</b><span>${plural(ts.length, 'trade')} · ${pct(s.win)} win · avg ${fu(u.avg)}</span></div>`; };
   const gap = sl.closed >= 10 && sb.closed >= 10 && sl.win != null && sb.win != null ? Math.round((sl.win - sb.win) * 100) : null;
   return `<div class="card">${head('var(--amber)', 'Live vs backtest', 'Is your execution matching your research?')}
     <div class="vs">${col('Live', L, sl)}${col('Backtest', B, sb)}</div>
@@ -169,9 +170,10 @@ function liveVs() {
 }
 const recent = () => `<div class="card">${head('var(--pink)', 'Recent trades', '', more('trades', 'All trades'))}${live().slice(0, 6).map(t => tradeItem(t)).join('') || '<p class="empty">No trades yet. Press N to log one.</p>'}</div>`;
 
-const DEFS = { hello: ['', hello], hero: ['', hero], perf: ['', perf], curve: ['w8', curve], mind: ['w4', mind], days: ['', days], market: ['', market], cal: ['w6', calW],
+const stands = () => patternCard(live(), { max: 3, head: head('var(--violet)', 'What stands out', 'Patterns in your own trades, checked against luck', more('stats', 'Analytics')) });
+const DEFS = { insight: ['', stands], hello: ['', hello], hero: ['', hero], perf: ['', perf], curve: ['w8', curve], mind: ['w4', mind], days: ['', days], market: ['', market], cal: ['w6', calW],
   split: ['w6', split], heat: ['w7', heatW], spread: ['w5', spread], week: ['w5', week], world: ['w7', world], live: ['w5', liveVs], recent: ['w7', recent] };
-export const NAMES = { hello: 'Greeting and status', hero: 'Total P&L', perf: 'Performance cards', curve: 'Equity curve', mind: 'Mindset', days: 'Daily results', market: 'Session timeline',
+export const NAMES = { insight: 'What stands out', hello: 'Greeting and status', hero: 'Total P&L', perf: 'Performance cards', curve: 'Equity curve', mind: 'Mindset', days: 'Daily results', market: 'Session timeline',
   cal: 'Month heatmap', split: 'Wins and setups', heat: 'Weekday × session', spread: 'Result spread', week: 'This week', world: 'World sessions', live: 'Live vs backtest', recent: 'Recent trades' };
 const safe = w => { try { return DEFS[w][1](); } catch (e) { console.error(e); return `<div class="card"><p class="empty">${esc(NAMES[w])} hit an error: ${esc(e.message)}</p></div>`; } };
 

@@ -1,7 +1,7 @@
 // Journal: calendar + day plan/review (autosaved), weekly reviews.
 import { stats, mondayOf, addDays, parseYmd, ymd, rOf } from './core.js';
 import { S, cfg, saveDay, saveNote } from './db.js';
-import { $, $$, esc, fR, f$, pct, tone, icon, seg, segVal, chips, chipVals, sheet, today, dateLabel, relDay, MOODS, toast, initials } from './ui.js';
+import { $, $$, esc, fR, f$, pct, plural, tone, icon, seg, segVal, chips, chipVals, sheet, today, dateLabel, relDay, MOODS, toast, initials } from './ui.js';
 import { tradeItem, hasPlan, hasReview, catColor, firstLine } from './parts.js';
 
 let mode = 'days', sel = today(), month = sel.slice(0, 7), seen = sel; // seen: the day it was when the page was last open
@@ -19,7 +19,7 @@ function calendar() {
     const s = dayStats(d), v = s.closed ? s.totR : 0, cls = !s.n ? '' : v > 0.0001 ? 'g' : v < -0.0001 ? 'r' : '', D = S.days[d];
     if (d.startsWith(month)) { if (cls === 'g') g++; if (cls === 'r') r++; }
     cells += `<button class="cd ${cls} ${d.startsWith(month) ? '' : 'out'} ${d === sel ? 'sel' : ''} ${d === today() ? 'now' : ''}" data-d="${d}"
-      aria-label="${dateLabel(d)}${s.n ? `, ${s.n} trades, ${fR(s.totR)}` : ''}"><b>${+d.slice(8)}</b>${s.n ? `<span>${fR(s.totR, 1)}</span>` : ''}
+      aria-label="${dateLabel(d)}${s.n ? `, ${plural(s.n, 'trade')}, ${fR(s.totR)}` : ''}"><b>${+d.slice(8)}</b>${s.n ? `<span>${fR(s.totR, 1)}</span>` : ''}
       <div class="dots">${hasPlan(D) ? '<i style="background:var(--blue)"></i>' : ''}${hasReview(D) ? '<i style="background:var(--violet)"></i>' : ''}</div></button>`;
     if (parseYmd(d).getDay() === 0) {
       const mon = addDays(d, -6), w = stats(live().filter(t => t.date >= mon && t.date <= d));
@@ -109,7 +109,7 @@ function weeksView() {
     const bars = [...Array(7)].map((_, i) => stats(ts.filter(t => t.date === addDays(m, i))).totR).filter((b, i) => i < 5 || b), mx = Math.max(0.5, ...bars.map(Math.abs));
     return `<button class="card li" style="margin:0 0 10px;width:100%;padding:14px 16px" data-week="${m}">
       <span class="li-m"><div class="li-t">Week of ${dateLabel(m, { day: 'numeric', month: 'short', year: 'numeric' })}</div>
-        <div class="li-s">${s.n} trades · ${pct(s.win)} win · rules ${pct(s.rules)}${wn?.focus ? ' · focus: ' + esc(wn.focus) : ''}</div></span>
+        <div class="li-s">${plural(s.n, 'trade')} · ${pct(s.win)} win · rules ${pct(s.rules)}${wn?.focus ? ' · focus: ' + esc(wn.focus) : ''}</div></span>
       <span style="display:flex;align-items:center;gap:3px;height:30px;margin-right:10px">${bars.map(b => `<i style="width:6px;border-radius:2px;height:${Math.max(8, (Math.abs(b) / mx) * 100)}%;background:${b > 0 ? 'var(--green)' : b < 0 ? 'var(--red)' : 'var(--t4)'}"></i>`).join('')}</span>
       <span class="li-r"><b class="${tone(s.totR)}">${fR(s.totR)}</b><small>${wn?.updated ? '✓ reviewed' : 'not reviewed'}</small></span></button>`;
   }).join('');

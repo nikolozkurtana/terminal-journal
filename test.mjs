@@ -147,4 +147,16 @@ assert.strictEqual(J.dayStreak(new Set(['2025-03-06', '2025-03-10']), '2025-03-1
 // Pictures of deleted notes: only old, unmentioned ones that were made for notes
 const now = Date.now(), pid = (p, days) => p + '-' + (now - days * 864e5).toString(36) + 'abcdef', used = pid('nimg', 30);
 assert.deepStrictEqual(J.orphans([used, pid('nimg', 9), pid('nimg', 2), pid('ncov', 30), 'bg', pid('chart', 30)], `![](img:${used})`, now), [pid('nimg', 9), pid('ncov', 30)]);
+
+// Findings: 20 London winners and 20 Asia losers are one finding (Asia is its mirror image), and an even split of the same trades is none
+const mix = [...Array(40)].map((_, i) => ({ date: J.addDays('2025-03-03', i), entry: 100, stop: 90, exit: i % 2 ? (i % 4 === 1 ? 130 : 120) : (i % 4 ? 90 : 95), session: i % 2 ? 'London' : 'Asia', setup: i % 8 < 4 ? 'a' : 'b' }));
+const fd = J.findings(mix, [['session', t => t.session], ['setup', t => t.setup]]);
+assert.strictEqual(fd.checked, 4);
+assert.deepStrictEqual(fd.list.map(f => f.dim), ['session']);
+near(fd.list[0].k === 'London' ? fd.list[0].avg : -fd.list[0].avg, fd.list[0].k === 'London' ? 2.5 : 0.75);
+// The wider group goes when only its narrower part does well, and stays when the rest of it does well too
+const part = [...Array(60)].map((_, i) => ({ date: J.addDays('2025-03-03', i), entry: 100, stop: 90, exit: i < 10 ? 130 : i % 2 ? 110 : 90, wide: i < 20 ? 'w' : 'x', slim: i < 10 ? 's' : 'y' })), two = [['wide', t => t.wide], ['slim', t => t.slim]];
+assert.deepStrictEqual(J.findings(part, two).list.map(f => f.k), ['s']);
+assert.deepStrictEqual(J.findings(part.map((t, i) => (i >= 10 && i < 20 ? { ...t, exit: 125 } : t)), two).list.length, 1);
+assert.deepStrictEqual(J.findings(mix.slice(0, 5), [['session', t => t.session]]).list, []);
 console.log('all tests passed');
