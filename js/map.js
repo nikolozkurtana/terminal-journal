@@ -70,6 +70,7 @@ function nebula(W, H) {
 }
 
 // ---------- graph from journal data ----------
+const calm = (x, from, room) => (x <= from ? x : from + room * (1 - Math.exp((from - x) / room))); // grows freely up to `from`, then levels off at from + room
 function build() {
   const G = [], nodes = [], byId = new Map(), links = [];
   const group = (key, name, color, items, unit = 'notes') => { const g = { key, name, color, rgb: css2rgb(color), items, unit }; G.push(g); return g; };
@@ -97,12 +98,14 @@ function build() {
   G.forEach((g, i) => {
     const r = rng(g.key), a = (i / G.length) * TAU + 0.4, R = 470 + (i % 2) * 150 + r() * 50, y = Math.sin(i * 2.1 + 0.5) * 160;
     g.pos = [Math.cos(a) * R, y, Math.sin(a) * R];
-    g.spread = 26 + Math.sqrt(g.items.length) * 9;
-    const subs = [...new Set(g.items.map(n => n.sub || ''))];
+    // Years of data: a cluster stops growing before it buries the hole, and its stars get finer instead (g.k).
+    g.spread = calm(26 + Math.sqrt(g.items.length) * 9, 120, 60); g.k = Math.min(1, (90 / (g.items.length || 1)) ** 0.4);
+    const per = new Map(); g.items.forEach(n => per.set(n.sub || '', (per.get(n.sub || '') || 0) + 1));
+    const subs = [...per.keys()];
     g.items.forEach(n => {
       const q = rng(n.id), si = subs.indexOf(n.sub || ''), sa = si * 2.399 + 0.7, sr = subs.length > 1 ? g.spread * 0.9 : 0;
       const c = [g.pos[0] + Math.cos(sa) * sr, g.pos[1] + Math.sin(sa * 1.3) * sr * 0.4, g.pos[2] + Math.sin(sa) * sr];
-      const sp = subs.length > 1 ? 10 + Math.sqrt(g.items.filter(x => x.sub === n.sub).length) * 6 : g.spread * 0.55;
+      const sp = subs.length > 1 ? calm(10 + Math.sqrt(per.get(n.sub || '')) * 6, 50, 26) : g.spread * 0.55;
       n.p = [c[0] + gauss(q) * sp, c[1] + gauss(q) * sp * 0.7, c[2] + gauss(q) * sp];
       n.g = g; n.rgb ??= g.rgb; n.w ??= 1; n.tw = q() * TAU; n.core = n.rgb.map(v => Math.round(v * 0.22 + 199)).join(',');
       nodes.push(n); byId.set(n.id, n);
@@ -129,7 +132,7 @@ function build() {
     link(byId.get('w:' + n.week), byId.get('r:' + k) || byId.get('l:' + k));
   }
   nodes.forEach(n => (n.deg = 0)); links.forEach(([a, b]) => { a.deg++; b.deg++; });
-  // Minimum spanning tree per group (Prim): draws every cluster as a constellation.
+  // Minimum spanning tree per group (Prim): draws every cluster as a constellation. shortcut: quadratic, about 250 ms at 3,000 trades; needs a grid search beyond that.
   const cons = [];
   for (const g of G) {
     let last = g.items[0];
@@ -375,15 +378,15 @@ function engine(box) {
     const hiSet = new Set(), focus = sel || hover;
     if (focus) { hiSet.add(focus); for (const [a, b] of graph.links) { if (a === focus) hiSet.add(b); if (b === focus) hiSet.add(a); } }
     const dimmed = n => (focus ? !hiSet.has(n) : found ? !found.has(n) : focusG ? n.g !== focusG : false);
-    const starSize = n => (2.2 + n.w * 1.4 + Math.min(4, n.deg) * 0.25) * n.s[2] * 1.25;
+    const starSize = n => (2.2 + n.w * 1.4 + Math.min(4, n.deg) * 0.25) * n.s[2] * 1.25 * (n === focus || found?.has(n) ? 1 : n.g.k);
 
     // links: [from, to, brightness, hot]; only sent to the graphics card again when they change
     const key = `${focus?.id}|${cfg.map.links}|${found?.size}|${focusG?.key}`;
     if (key !== linkKey || replay || !sp) {
       linkKey = key;
-      const L = [], q = focus || found || focusG ? 0.3 : 1, thin = Math.min(1, 220 / (graph.links.length || 1));
-      if (cfg.map.links) for (const [a, b] of graph.cons) L.push([a, b, 0.26 * (dimmed(a) || dimmed(b) ? q : 1), 0, 0]);
-      for (const [a, b] of graph.links) { const hot = focus && (a === focus || b === focus); if (hot || cfg.map.links) L.push([a, b, hot ? 0.6 : (0.05 + 0.1 * thin) * q, hot ? 1 : 0, 1]); }
+      const L = [], q = focus || found || focusG ? 0.3 : 1, thin = Math.min(1, 220 / (graph.links.length || 1)), many = Math.min(1, (500 / (graph.links.length || 1)) ** 0.6);
+      if (cfg.map.links) for (const [a, b] of graph.cons) L.push([a, b, 0.26 * a.g.k * (dimmed(a) || dimmed(b) ? q : 1), 0, 0]);
+      for (const [a, b] of graph.links) { const hot = focus && (a === focus || b === focus); if (hot || cfg.map.links) L.push([a, b, hot ? 0.6 : (0.05 + 0.1 * thin) * many * q, hot ? 1 : 0, 1]); }
       frame.links = L;
       if (sp) { const d = new Float32Array(L.length * 16); L.forEach(([a, b, al, hot, curve], i) => { d.set(a.p, i * 16); d.set(b.p, i * 16 + 3); for (let j = 0; j < 3; j++) { d[i * 16 + 6 + j] = a.rgb[j] / 255; d[i * 16 + 9 + j] = b.rgb[j] / 255; } d.set([al * born(a) * born(b), a.tw / TAU, curve, hot], i * 16 + 12); }); sp.links(d); }
     }
@@ -391,8 +394,8 @@ function engine(box) {
     if (sp) {
       if (NODES.length < graph.nodes.length * 8) NODES = new Float32Array(graph.nodes.length * 8);
       NP.forEach((n, i) => {
-        const b = born(n), flash = replay && b < 1 ? 2.6 - b * 1.6 : 1, on = n === focus, imp = Math.min(1, Math.max(0, (n.deg - 3) / 7) + (n.w > 2 ? 0.45 : 0)), fog = Math.max(0.35, Math.min(1, 1.75 - n.s[3] / 2000));
-        NODES.set([n.s[0], n.s[1], Math.max(13, Math.min(190, starSize(n) ** 0.8 * (on ? 15 : 10.5) * flash)), (dimmed(n) ? 0.14 : on ? 1.3 : 0.74 + 0.16 * Math.sin(t * 1.7 + n.tw)) * fog * Math.min(1, b * 2), n.rgb[0] / 255, n.rgb[1] / 255, n.rgb[2] / 255, on || found?.has(n) ? 1.2 : imp], i * 8);
+        const b = born(n), flash = replay && b < 1 ? 2.6 - b * 1.6 : 1, on = n === focus, imp = Math.min(1, Math.max(0, (n.deg - 3) / 7) + (n.w > 2 ? 0.45 : 0)), fog = Math.max(0.35, Math.min(1, 1.75 - n.s[3] / 2000)) * (on ? 1 : n.g.k ** 0.3);
+        NODES.set([n.s[0], n.s[1], Math.max(on ? 13 : 5 + 8 * n.g.k, Math.min(190, starSize(n) ** 0.8 * (on ? 15 : 10.5) * flash)), (dimmed(n) ? 0.14 : on ? 1.3 : 0.74 + 0.16 * Math.sin(t * 1.7 + n.tw)) * fog * Math.min(1, b * 2), n.rgb[0] / 255, n.rgb[1] / 255, n.rgb[2] / 255, on || found?.has(n) ? 1.2 : imp], i * 8);
       });
       const ok = sp.draw({ cam, fw, rt, up, F, t, hole: O ? [O[0] - W / 2, H / 2 - O[1], zO] : [0, 0, 1e9], nodes: NODES, count: NP.length, ms });
       if (ok === null) { t = 0; return; } // still compiling: the fly-in waits for it

@@ -22,7 +22,12 @@ export const num = money; // "25,310.25", "$50,000" and "12,5" all read right
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 export const today = () => ymd(new Date());
 export const nowHM = () => new Date().toTimeString().slice(0, 5);
-export const dateLabel = (s, o = { weekday: 'short', day: 'numeric', month: 'short' }) => parseYmd(s).toLocaleDateString('en-GB', o);
+const DF = new Map(); // one formatter per style: building it is the slow part, and curves label thousands of days
+export const dateLabel = (s, o = { weekday: 'short', day: 'numeric', month: 'short' }) => {
+  const k = JSON.stringify(o), d = parseYmd(s);
+  if (!DF.has(k)) DF.set(k, new Intl.DateTimeFormat('en-GB', o));
+  return Number.isNaN(+d) ? '—' : DF.get(k).format(d); // format() throws on a broken date
+};
 export function relDay(s) {
   const n = daysBetween(s, today());
   if (n === 0) return 'Today';

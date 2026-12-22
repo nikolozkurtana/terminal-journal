@@ -23,7 +23,7 @@ function calendar() {
       <div class="dots">${hasPlan(D) ? '<i style="background:var(--blue)"></i>' : ''}${hasReview(D) ? '<i style="background:var(--violet)"></i>' : ''}</div></button>`;
     if (parseYmd(d).getDay() === 0) {
       const mon = addDays(d, -6), w = stats(live().filter(t => t.date >= mon && t.date <= d));
-      cells += `<button class="cw" data-week="${mon}" aria-label="Week of ${dateLabel(mon)} review">${w.n ? `<b class="${tone(w.totR)}">${fR(w.totR, 1)}</b>` : ''}<span>${S.notes.some(n => n.id === 'week-' + mon) ? '✓' : 'review'}</span></button>`;
+      cells += `<button class="cw" data-week="${mon}" aria-label="Week of ${dateLabel(mon)} review">${w.n ? `<b class="${tone(w.totR)}">${fR(w.totR, 1)}</b>` : ''}<span>${S.notes.some(n => n.id === 'week-' + mon) ? '✓' : mon > today() ? '' : 'review'}</span></button>`;
     }
   }
   return `<div class="cal-h"><button class="btn icon sm ghost" data-m="-1" aria-label="Previous month">${icon('left', 16)}</button>
