@@ -422,7 +422,7 @@ export default {
           <div class="chips sm nfold" id="ncat" style="margin-top:12px" aria-label="Folders">${cats()}</div>
           <div id="nl">${notesHtml()}</div>
         </section>
-        <aside class="study-side" aria-label="Focus tools" style="display:flex;flex-direction:column;gap:14px">
+        <aside class="study-side" aria-label="Focus tools">
           <div class="card" style="--i:1" data-tcard>${timerCard()}</div>
           <div class="card" style="--i:2" data-level>${levelHtml()}</div>
           <div class="card" style="--i:3">${soundCard()}</div>

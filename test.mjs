@@ -168,4 +168,7 @@ const xe = J.exitStats([xl, xx]), xt = (k, v) => +xe[k].list.find(x => x[k === '
 assert.deepStrictEqual([xe.target.now, xt('target', 1), xt('target', 2), xt('target', 3), xt('stop', 0.4), xt('stop', 0.6)], [1, 2, 1, 2, -2, 2.333]);
 assert.deepStrictEqual([xe.turned, xe.losers, xe.heat, xe.left, +xe.kept.toFixed(3)], [1, 1, 0.5, 1, 0.667]);
 assert.deepStrictEqual(J.findings(mix.slice(0, 5), [['session', t => t.session]]).list, []);
+// Year view: totals per day and the longest run of green days, whatever order the trades come in
+const dpt = (date, v) => ({ t: { date }, v }), dt = J.dayTotals([dpt('2025-03-05', 2), dpt('2025-03-03', 1), dpt('2025-03-03', -0.5), dpt('2025-03-06', -1), dpt('2025-03-07', 1), dpt('2025-03-04', 1)]);
+assert.deepStrictEqual([dt.days['2025-03-03'], dt.run], [{ v: 0.5, n: 2 }, 3]);
 console.log('all tests passed');

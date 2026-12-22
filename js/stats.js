@@ -1,5 +1,5 @@
 // Analytics: overview, edge, mind, breakdowns, report. Results follow the R / $ / % switch; win rate, profit factor and the edge score stay in R.
-import { stats, statsU, group, histogram, rOf, riskOf, plannedRR, minutesBetween, parseYmd, addDays, dirOf, isClosed, chrono, edgeScore, habits, readiness, readyWord, sessionAt, SESSIONS } from './core.js';
+import { stats, statsU, group, histogram, rOf, riskOf, plannedRR, minutesBetween, parseYmd, addDays, mondayOf, dayTotals, dirOf, isClosed, chrono, edgeScore, habits, readiness, readyWord, sessionAt, SESSIONS } from './core.js';
 import { S, cfg, download, saveCfg, demoTrades } from './db.js';
 import { $, esc, fR, fN, pct, plural, tone, icon, kpi, hbars, mountCurve, seg, segVal, today, nowHM, dateLabel, MOODS, initials, uv, fu, gauge, toast, sheet, tog } from './ui.js';
 import { weekly, tradeItem, gmt } from './parts.js';
@@ -55,6 +55,24 @@ function distro(vals) {
 }
 
 // ---------- overview ----------
+// A square per day, a column per week, for the year up to now (a backtest: up to its last trade).
+function year(pts, end) {
+  const { days, run } = dayTotals(pts), ks = Object.keys(days).filter(d => d >= addDays(mondayOf(end), -364) && d <= end).sort(), vs = ks.map(d => days[d].v);
+  if (ks.length < 5) return '';
+  const full = Math.round((parseYmd(mondayOf(end)) - parseYmd(mondayOf(ks[0].slice(0, 8) + '01'))) / 6048e5) + 1, weeks = Math.min(53, Math.max(26, full)); // a young journal starts at its first month instead of showing empty ones
+  const mx = vs.map(Math.abs).sort((a, b) => a - b)[Math.ceil(vs.length * 0.9) - 1] || 1; // one huge day shouldn't fade all the others
+  const rows = ks.some(d => [0, 6].includes(parseYmd(d).getDay())) ? 7 : 5, month = {};
+  ks.forEach((d, i) => { month[d.slice(0, 7)] = (month[d.slice(0, 7)] || 0) + vs[i]; });
+  const cell = d => {
+    const x = days[d], a = x && Math.round(20 + 75 * Math.min(1, Math.abs(x.v) / mx));
+    return `<i ${x && !demo() ? `data-go="journal/${d}"` : ''} class="${d === today() ? 'now' : d > end ? 'off' : ''}" ${x ? `style="background:color-mix(in srgb,var(${x.v > 1e-9 ? '--green' : x.v < -1e-9 ? '--red' : '--t3'}) ${a}%,transparent)"` : ''} data-tip="${esc(dateLabel(d))}${x ? `\n${fu(x.v)} · ${plural(x.n, 'trade')}` : ''}"></i>`;
+  };
+  const cols = [...Array(weeks)].map((_, w) => {
+    const mon = addDays(mondayOf(end), (w + 1 - weeks) * 7), first = [...Array(7)].map((_, i) => addDays(mon, i)).find(d => d.endsWith('-01')), m = first?.slice(0, 7);
+    return `<div>${m ? `<small>${dateLabel(first, { month: 'short' })}${month[m] != null ? ` <b class="${tone(month[m])}">${fu(month[m], 0)}</b>` : ''}</small>` : '<small></small>'}${[...Array(rows)].map((_, i) => cell(addDays(mon, i))).join('')}</div>`;
+  });
+  return row('', card('Your year', `${plural(ks.length, 'trading day')} · <span class="up">${vs.filter(v => v > 1e-9).length} green</span> · <span class="dn">${vs.filter(v => v < -1e-9).length} red</span> · longest green run ${run}`, 'var(--green)', `<div class="yr">${cols.join('')}</div>`));
+}
 function overview(ts) {
   const s = stats(ts), u = statsU(ts, uv), closed = ts.filter(isClosed);
   const size = demo() ? demo().size : cfg.account, wk = weekly(ts, 8, demo() ? ts[0].date : today()), wu = wk.map(w => statsU(ts.filter(t => t.date >= w.from && t.date < addDays(w.from, 7)), uv)), wl = w => dateLabel(w.from, { day: 'numeric', month: 'short' });
@@ -74,6 +92,7 @@ function overview(ts) {
     ${kpi({ v: fu(u.maxDD), label: 'Max drawdown', sub: `${u.under < -1e-9 ? `${fu(u.under)} from peak now` : 'At the equity peak'} · losing run ${s.lossStreak}`, badge: `${s.winStreak} best run`, c: 'var(--red)', bars: wu.map(x => x.maxDD) })}
   </div>
   ${row('', `<div class="card" style="--i:${ci++}"><div class="card-h"><div><h3><span class="dotc" style="--c:var(--cyan)"></span>Equity curve</h3><p>Cumulative ${UNIT[cfg.unit]} per trade · red band is drawdown · hover to inspect</p></div></div><div id="curve"></div></div>`)}
+  ${year(u.pts, demo() ? ts[0].date : today())}
   ${row('', patternCard(ts, { journal: !demo() }))}
   ${row('g4', `${mini('Expectancy per trade', fu(u.avg), tone(u.avg))}${mini('Best trade', fu(u.best), tone(u.best))}${mini('Worst trade', fu(u.worst), tone(u.worst))}
     ${mini('Avg planned R:R', rrs.length ? '1:' + fN(rrs.reduce((a, b) => a + b, 0) / rrs.length, 1) : '—', '', 'Average target ÷ stop on trades with a target')}

@@ -156,7 +156,7 @@ main{min-height:100vh;min-height:100dvh;padding-top:var(--top)}
 @media(min-width:900px){.g4{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .g3{grid-template-columns:minmax(0,1fr)}
 @media(min-width:900px){.g3{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr)}}
-@media(min-width:900px){.g3.eq{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:900px){.g3.same{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .g2{grid-template-columns:minmax(0,1fr)}
 @media(min-width:900px){.g2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .sec{margin-top:26px}
@@ -435,6 +435,11 @@ kbd{font:10.5px var(--mono);color:var(--t3);border:1px solid var(--b2);border-ra
 .tl-now::before{content:"";position:absolute;top:-6px;left:-5px;width:12px;height:12px;border-radius:4px;background:var(--ac)}
 
 /* heatmap, donut, spark */
+.yr{display:flex;gap:3px}.yr>div{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:3px;align-content:start}
+.yr small{height:17px;font:11px var(--mono);color:var(--t3);white-space:nowrap;overflow:visible}.yr small b{font-weight:500}
+.yr i{aspect-ratio:1;width:100%;max-height:24px;border-radius:4px;background:rgba(255,255,255,.04);transition:transform .12s}.yr i[data-go]{cursor:pointer}.yr i:hover{transform:scale(1.14)}
+.yr .now{box-shadow:0 0 0 1.5px var(--ac)}.yr .off{visibility:hidden}
+@media(max-width:760px){.yr>div:nth-last-child(n+27),.yr small b{display:none}}
 .hm{display:grid;gap:3px;font:10px var(--mono);color:var(--t4)}
 .hm div{border-radius:4px;min-height:22px;display:grid;place-items:center;font-size:9.5px;color:rgba(255,255,255,.85)}
 .hm .h{min-height:auto;color:var(--t4);background:none!important}
@@ -721,6 +726,7 @@ kbd{font:10.5px var(--mono);color:var(--t3);border:1px solid var(--b2);border-ra
 
 /* ============ study room ============ */
 .study{display:grid;gap:14px}
+@media(max-width:1099px){.study-side{display:contents}.study-side>:first-child{order:-1}}
 @media(min-width:1100px){.study{grid-template-columns:minmax(0,1fr) 380px;align-items:start}.study-side{position:sticky;top:calc(var(--top) + 20px);display:flex;flex-direction:column;gap:14px}}
 /* focus timer: tick dial, the arc of time left, a glowing tip, and a round halo that breathes while it runs */
 .timer{display:grid;place-items:center;position:relative;width:214px;aspect-ratio:1;margin:8px auto 18px}

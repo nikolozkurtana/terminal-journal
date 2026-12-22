@@ -4,6 +4,13 @@
 export const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const parseYmd = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 export const addDays = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); };
+// Result per day from statsU().pts, and the longest run of green days.
+export function dayTotals(pts) {
+  const days = {}; let run = 0, best = 0;
+  for (const { t, v } of pts) { const d = days[t.date] ??= { v: 0, n: 0 }; d.v += v; d.n++; }
+  for (const k of Object.keys(days).sort()) best = Math.max(best, run = days[k].v > 1e-9 ? run + 1 : 0);
+  return { days, run: best };
+}
 export const mondayOf = s => { const d = parseYmd(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymd(d); };
 export const daysBetween = (a, b) => Math.round((parseYmd(b) - parseYmd(a)) / 864e5);
 export const minutesBetween = (a, b) => {

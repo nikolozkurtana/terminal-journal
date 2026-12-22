@@ -98,7 +98,7 @@ export function setupsView(ts, demo) {
   const gs = group(ts.filter(t => t.setup), 'setup'), names = demo ? [] : cfg.setups.filter(s => !gs.some(g => g.k.toLowerCase() === s.toLowerCase()));
   const all = [...gs.map(g => ({ k: g.k, g, u: statsU(g.ts, uv), rs: g.ts.filter(isClosed).map(rOf) })).sort((a, b) => b.u.tot - a.u.tot), ...names.map(k => ({ k, g: null, u: null, rs: [] }))];
   if (!all.length) return '<div class="card"><p class="empty">Name the setup when you log a trade, and it gets its own page here.</p></div>';
-  return `<div class="grid g3 eq">${all.map(({ k, g, u, rs }, i) => {
+  return `<div class="grid g3 same">${all.map(({ k, g, u, rs }, i) => {
     const [word, c] = verdict(rs), b = g && bestOf(g.ts.filter(isClosed), ses), line = !u ? 'var(--t4)' : u.tot >= 0 ? 'var(--green)' : 'var(--red)';
     return `<button class="card su" style="--i:${i}" data-act="setup" data-k="${esc(k)}"><span class="su-h"><b>${esc(k)}</b><span class="pill c" style="--c:${c}">${word}</span></span>
       <span class="su-c">${area(u ? [0, ...u.pts.map(p => p.cum)] : [], line)}</span>
