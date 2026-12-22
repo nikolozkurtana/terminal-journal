@@ -1087,7 +1087,8 @@ body:has(.layer.nwl)>:not(#sky,#layers,#toasts,#tip,.nmenu,.nb-tb,.nb-drop,scrip
 /* page */
 .npg{flex:1;min-width:0;display:flex;flex-direction:column;position:relative;background:var(--pbg,transparent);transition:background-color .3s}
 .npg[data-light="1"]{--ac2:color-mix(in srgb,var(--ac) 78%,#000);--tx:#1c1c21;--t2:#4b4b55;--t3:#6d6d77;--t4:#8b8b95;--b1:rgba(0,0,0,.07);--b2:rgba(0,0,0,.11);--b3:rgba(0,0,0,.2);--s1:rgba(0,0,0,.02);--s2:rgba(0,0,0,.04);--s3:rgba(0,0,0,.065);color:var(--tx);color-scheme:light}
-.npg[data-light="1"] [data-tc]{filter:brightness(.68) saturate(1.4)}
+.npg[data-light="1"] [data-tc]{filter:brightness(.6) saturate(1.5)}/* 4.5:1 or better on Paper and Sepia; the bright ones need more */
+.npg[data-light="1"] :is([data-tc=orange],[data-tc=yellow],[data-tc=lime],[data-tc=green],[data-tc=teal],[data-tc=cyan],[data-tc^="#"]){filter:brightness(.47) saturate(1.5)}
 .npg[data-light="1"] :is(.nb-code,.nb[data-t=callout]){background-color:rgba(0,0,0,.035)}.npg[data-light="1"] .nb-code pre.nb-x{color:#26262e}
 .npg[data-light="1"] .nbs :not(pre)>code{background:rgba(0,0,0,.06);color:#b4233c}
 .npg[data-light="1"] .ntag{color:color-mix(in srgb,var(--c) 55%,#000)}
