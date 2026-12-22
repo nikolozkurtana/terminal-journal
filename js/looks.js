@@ -59,10 +59,10 @@ function drawSky() {
   }
   const n = Math.round((w * h) / (gx ? 900 : 2400));
   for (let i = 0; i < n; i++) {
-    const x = r() * w, y = gx && i % 2 ? band(x) + (r() + r() + r() - 1.5) * h * 0.12 : r() * h, z = r() ** 3, rad = z * 1.4 + 0.25, a = 0.12 + r() * 0.55, t = r();
+    const x = r() * w, y = gx && i % 2 ? band(x) + (r() + r() + r() - 1.5) * h * 0.12 : r() * h, z = r() ** 3, rad = z * 1.4 + 0.25, side = Math.min(1, Math.max(0, (Math.abs(x - w / 2) - 570) / 90)), a = (0.12 + r() * 0.55) * (0.35 + 0.65 * side), t = r(); // dimmer behind the text column, so no star reads as a dot or an accent
     g.fillStyle = t < 0.07 ? L.accent : t < 0.14 ? '#9ec5ff' : '#fff';
     g.globalAlpha = a; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
-    if (z > 0.72) { const q = rad * 6, h = g.createRadialGradient(x, y, 0, x, y, q); h.addColorStop(0, rgba(g.fillStyle, a * 0.5)); h.addColorStop(0.3, rgba(g.fillStyle, a * 0.12)); h.addColorStop(1, rgba(g.fillStyle, 0)); g.globalAlpha = 1; g.fillStyle = h; g.fillRect(x - q, y - q, q * 2, q * 2); }
+    if (z > 0.72 && side > 0.5) { const q = rad * 6, h = g.createRadialGradient(x, y, 0, x, y, q); h.addColorStop(0, rgba(g.fillStyle, a * 0.5)); h.addColorStop(0.3, rgba(g.fillStyle, a * 0.12)); h.addColorStop(1, rgba(g.fillStyle, 0)); g.globalAlpha = 1; g.fillStyle = h; g.fillRect(x - q, y - q, q * 2, q * 2); }
   }
   g.globalAlpha = 1;
 }

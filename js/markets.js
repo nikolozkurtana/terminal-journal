@@ -44,8 +44,9 @@ export function evList(evs) {
 }
 
 // ---------- TradingView embeds ----------
-const WL = [['OANDA:NAS100USD', 'NAS100', 'Nasdaq 100'], ['OANDA:SPX500USD', 'SPX500', 'S&P 500'], ['OANDA:US30USD', 'US30', 'Dow Jones'], ['TVC:DXY', 'DXY', 'US dollar index'],
+const WL = [['OANDA:NAS100USD', 'NAS100', 'Nasdaq 100'], ['OANDA:SPX500USD', 'SPX500', 'S&P 500'], ['OANDA:US30USD', 'US30', 'Dow Jones'], ['CAPITALCOM:DXY', 'DXY', 'US dollar index'],
   ['OANDA:XAUUSD', 'XAUUSD', 'Gold'], ['FX:EURUSD', 'EURUSD', 'Euro / dollar'], ['BITSTAMP:BTCUSD', 'BTCUSD', 'Bitcoin']];
+const symNow = () => { const s = localStorage.getItem('mk-sym'); return WL.some(w => w[0] === s) ? s : WL[0][0]; }; // a symbol we no longer list falls back to the first
 const INTS = [['1', '1m'], ['5', '5m'], ['15', '15m'], ['60', '1H'], ['240', '4H'], ['D', 'D']];
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 function tv(host, kind, conf) {
@@ -58,7 +59,7 @@ function tv(host, kind, conf) {
   host.firstChild.append(s);
 }
 const chart = host => tv(host, 'advanced-chart', {
-  autosize: true, symbol: localStorage.getItem('mk-sym') || WL[0][0], interval: localStorage.getItem('mk-int') || '15', timezone: tz, theme: 'dark', style: '1', locale: 'en',
+  autosize: true, symbol: symNow(), interval: localStorage.getItem('mk-int') || '15', timezone: tz, theme: 'dark', style: '1', locale: 'en',
   backgroundColor: 'rgba(5,5,6,1)', gridColor: 'rgba(255,255,255,0.04)', hide_side_toolbar: false, allow_symbol_change: true, withdateranges: true, save_image: true, calendar: false, support_host: 'https://www.tradingview.com',
 });
 
@@ -79,7 +80,7 @@ const redLine = () => { const r = nextRed(); return r ? `<span class="sc red">${
 
 function render(el) {
   root = el;
-  const sym = localStorage.getItem('mk-sym') || WL[0][0];
+  const sym = symNow();
   el.innerHTML = `<div class="pg"><div class="ph"><div><h1>Markets</h1><p>Live charts, this week’s calendar and who is open right now.</p></div>
       <div class="ph-r"><button class="btn sm" id="mk-rf" data-tip="Check the calendar mirror now">${icon('refresh', 14)} Calendar</button></div></div>
     <div class="card glide" style="--i:0;margin-bottom:14px">${clocks()}</div>
@@ -88,7 +89,6 @@ function render(el) {
         <div class="card" style="--i:1"><div class="card-h" style="margin-bottom:12px"><h3>${icon('stats', 16)} Chart</h3>${seg('mkint', INTS, localStorage.getItem('mk-int') || '15', 'sm')}</div>
           <div class="tv tv-chart" id="tvchart"></div></div>
         <div class="card" style="--i:2"><div class="card-h"><h3>${icon('globe', 16)} Who is trading now</h3><p>Sessions light up while they are open; the shadow is night.</p></div><div class="world" id="mkw"></div></div>
-        <div class="card" style="--i:3"><div class="card-h"><h3>${icon('news', 16)} Headlines</h3></div><div class="tv" style="height:460px" id="tvnews"></div></div>
       </div>
       <div style="display:grid;gap:14px;min-width:0">
         <div class="card" style="--i:2"><div class="card-h"><h3>Watchlist</h3></div><div class="wl-l">${WL.map(([s, k, n]) =>
@@ -97,6 +97,7 @@ function render(el) {
           ${seg('mkimp', [['High', 'High'], ['Medium', '+ Medium'], ['All', 'All']], F.imp, 'sm')}
           <div style="margin:10px 0 4px">${chips('mkcur', CUR, F.cur, 'var(--ac)')}</div>
           <div id="mkcal">${calCard()}</div></div>
+        <div class="card" style="--i:3"><div class="card-h"><h3>${icon('news', 16)} Headlines</h3></div><div class="tv" style="height:460px" id="tvnews"></div></div>
       </div></div></div>`;
   tv($('#tvtape', el), 'ticker-tape', { symbols: WL.map(([s, k]) => ({ proName: s, title: k })), showSymbolLogo: true, isTransparent: true, displayMode: 'adaptive', colorTheme: 'dark', locale: 'en' });
   chart($('#tvchart', el));

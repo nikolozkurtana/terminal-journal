@@ -182,8 +182,9 @@ function mind(ts) {
   const closed = ts.filter(isClosed), h = habits(ts, hopt()), all = statsU(closed, uv), oneR = cfg.unit === 'R' ? 1 : Math.abs(all.avgLoss || all.avg || 1);
   const hb = HABITS().map(([k, l, d, ic]) => { const set = new Set(h[k].ts); return { l, d, ic, n: h[k].n, u: statsU(h[k].ts, uv), rest: statsU(closed.filter(t => !set.has(t)), uv) }; })
     .sort((a, b) => !a.n - !b.n || a.u.tot - b.u.tot);
+  const few = x => x.u.pts.length < 5, worse = x => x.rest.avg != null && x.u.avg < x.rest.avg; // under 5 trades one result decides the average
   const take = x => (!x.n ? 'None in this range.' : x.u.avg == null ? 'No closed results yet.'
-    : `Averages ${fu(x.u.avg)} against your normal ${fu(x.rest.avg)}${x.rest.avg != null && x.u.avg < x.rest.avg ? ': a leak.' : ': not a leak yet.'}`);
+    : `Averages ${fu(x.u.avg)} against your normal ${fu(x.rest.avg)}${few(x) ? '. Too few to judge yet.' : worse(x) ? ': a leak.' : ': not a leak so far.'}`);
   const leak = hb.find(x => x.n && x.u.tot < 0);
   const bad = new Set([...(cfg.hurt || []), 'Tilted']), emo = group(closed.filter(t => t.emotions?.length), t => t.emotions);
   const er = gs => gs.map(x => { const u = statsU(x.ts, uv); return { k: x.k, val: u.avg || 0, right: `<span class="${tone(u.avg)}">${fu(u.avg)}</span> · ${pct(x.win)} · ${x.closed}` }; }).sort((a, b) => b.val - a.val);
@@ -198,13 +199,15 @@ function mind(ts) {
     `<tr><td>${l}</td>${BK.map(([, a, b]) => { const xs = closed.filter(t => t[k] >= a && t[k] <= b), u = statsU(xs, uv); return `<td class="${tone(u.avg)}" data-tip="${plural(xs.length, 'trade')} · ${pct(stats(xs).win)} win">${xs.length ? fu(u.avg, 1) : '—'}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
   const ex = [['stop', 'Honoured the stop'], ['plan', 'Exited as planned']].map(([k, l]) => {
     const y = statsU(closed.filter(t => t.exec?.[k] === true), uv), n = statsU(closed.filter(t => t.exec?.[k] === false), uv);
+    if (!y.pts.length && !n.pts.length) return '';
     return `<div class="lbl" style="margin:16px 0 8px">${l}</div><div class="vs"><div><small>Yes</small><b class="${tone(y.avg)}">${fu(y.avg)}</b><span>avg · ${plural(y.pts.length, 'trade')}</span></div><div><small>No</small><b class="${tone(n.avg)}">${fu(n.avg)}</b><span>avg · ${plural(n.pts.length, 'trade')}</span></div></div>`;
-  }).join('');
-  return card('Habits that cost you', leak ? `Biggest leak: ${leak.l.toLowerCase()}, ${fu(leak.u.tot)} over ${plural(leak.n, 'trade')}` : 'Spotted automatically from your trades', 'var(--red)', hb.map(x => `<div class="habit"><span class="li-ic ${!x.n ? '' : x.u.tot < 0 ? 'loss' : 'win'}">${icon(x.ic, 16)}</span>
+  }).join('') || '<p class="hint" style="margin-top:14px">Answer the Execution questions when you log a trade, and this shows what honouring your stop and your plan is worth.</p>';
+  const moods = closed.some(t => S.days[t.date]?.before) ? heat(MOODS, t => MOODS[S.days[t.date]?.before - 1]) : '<p class="hint" style="margin:0">Pick your mood in the day’s journal before you trade, and its results show here.</p>';
+  return card('Habits that cost you', leak ? `Biggest leak: ${leak.l.toLowerCase()}, ${fu(leak.u.tot)} over ${plural(leak.n, 'trade')}` : 'Spotted automatically from your trades', 'var(--red)', hb.map(x => `<div class="habit"><span class="li-ic ${!x.n || few(x) ? '' : worse(x) ? 'loss' : 'win'}">${icon(x.ic, 16)}</span>
       <div><b>${x.l}</b><p>${esc(x.d)}. ${take(x)}</p></div><div class="li-r"><b class="${tone(x.u.tot)}">${x.n ? fu(x.u.tot) : '—'}</b><small>${x.n}×</small></div></div>`).join(''))
     + row('g2', card('Helpful states', 'Average result when you felt…', 'var(--green)', hbars(er(emo.filter(x => !bad.has(x.k))), { c: 'var(--green)', empty: 'Tag how you felt on your trades to see this.' }))
-      + card('Harmful states', wb.pts.length ? `${fu(wb.avg)} avg with one of these, ${fu(nb.avg)} without` : 'Average result when you felt…', 'var(--red)', hbars(er(emo.filter(x => bad.has(x.k))), { c: 'var(--red)', empty: 'No harmful states tagged. Honest tags make this card useful.' })))
-    + row('g2', card('Readiness', 'Your pre-session rating vs that day’s trades', 'var(--violet)', heat(READY_W, readyOf) + '<div class="lbl" style="margin:16px 0 8px">Mood before the session</div>' + heat(MOODS, t => MOODS[S.days[t.date]?.before - 1]))
+      + card('Harmful states', wb.pts.length ? `${fu(wb.avg)} avg with one of these, ${fu(nb.avg)} without` : 'Average result when you felt…', 'var(--red)', hbars(er(emo.filter(x => bad.has(x.k))), { empty: 'No harmful states tagged. Honest tags make this card useful.' })))
+    + row('g2', card('Readiness', 'Your pre-session rating vs that day’s trades', 'var(--violet)', heat(READY_W, readyOf) + '<div class="lbl" style="margin:16px 0 8px">Mood before the session</div>' + moods)
       + card('Ratings and execution', 'Average result by how you rated the trade', 'var(--amber)', `<div class="tblw">${rt}</div>${ex}`));
 }
 
@@ -228,7 +231,9 @@ function breakdowns(ts) {
     ['Higher timeframe', 'Where you read the bias', 'var(--violet)', best1st(rowsOf(group(closed.filter(t => t.htf), 'htf'))), 'Set the HTF on your trades to see this.'],
     ['Entry timeframe', '', 'var(--cyan)', best1st(rowsOf(group(closed.filter(t => t.ltf), 'ltf'))), 'Set the entry timeframe on your trades to see this.'],
   ];
-  return `<div class="grid g3">${cards.map(([t, s, c, rows, e]) => card(t, s, c, hbars(rows, { c, empty: e }))).join('')}</div>`;
+  const has = cards.filter(x => x[3].length), none = cards.filter(x => !x[3].length && x[4]);
+  return `<div class="grid g3 brk" style="--from:${(has.length - !none.length) % 3 + 1}">${has.map(([t, s, c, rows]) => card(t, s, c, hbars(rows, { c: t === 'Mistakes' ? undefined : c }))).join('')}
+    ${none.length ? card('Not filled in yet', '', 'var(--t3)', `<div class="nofill">${none.map(([t, , , , e]) => `<div><b>${t}</b><span>${e}</span></div>`).join('')}</div>`) : ''}</div>`;
 }
 
 // ---------- report ----------
