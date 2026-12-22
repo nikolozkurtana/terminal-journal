@@ -457,7 +457,7 @@ kbd{font:10.5px var(--mono);color:var(--t3);border:1px solid var(--b2);border-ra
 .wkb i{width:100%;max-width:46px;border-radius:7px 7px 3px 3px;background:linear-gradient(180deg,color-mix(in srgb,var(--green) 70%,#fff),var(--green));box-shadow:0 0 20px -4px var(--green);min-height:3px}
 .wkb i.neg{background:linear-gradient(0deg,color-mix(in srgb,var(--red) 70%,#fff),var(--red));box-shadow:0 0 20px -4px var(--red)}
 .wkb i.no{background:rgba(255,255,255,.06);box-shadow:none}
-.fill{display:flex;flex-direction:column}.fill .wkb{flex:1 0 150px;height:auto}.wk-l{margin-top:14px;padding-top:8px;border-top:1px solid var(--b1)}.wk-l .kvl,.vs~.kvl{padding:5px 0}
+.card-fill{display:flex;flex-direction:column}.card-fill .wkb{flex:1 0 150px;height:auto}.wk-l{margin-top:14px;padding-top:8px;border-top:1px solid var(--b1)}.wk-l .kvl,.vs~.kvl{padding:5px 0}
 .wkb small{font:10px var(--mono);color:var(--t3)}
 .wkb em{font:normal 600 10.5px var(--mono);white-space:nowrap}
 .world{position:relative;aspect-ratio:2.1/1;width:100%}

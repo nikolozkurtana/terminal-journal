@@ -52,7 +52,7 @@ function odds(p, st) {
   if (!o) return '';
   const more = Math.max(Math.round(o.days || 0), (p.minDays || 0) - st.tradingDays), still = 1 - o.pass - o.fail;
   const c = o.pass >= 0.6 ? 'var(--green)' : o.pass >= 0.35 ? 'var(--amber)' : 'var(--red)';
-  return `<div class="odds"><b style="color:${c}">${pct(o.pass)}</b><p>Chance to pass from here, replaying your ${st.tradingDays} trading days 3,000 times.
+  return `<div class="odds"><b style="color:${c}">${o.pass > 0.99 ? '99%+' : pct(o.pass)}</b><p>Chance to pass from here, replaying your ${st.tradingDays} trading days 3,000 times.${st.tradingDays < 20 ? ` <span style="color:var(--amber)">${st.tradingDays} days is a small sample, so read it as a rough guess.</span>` : ''}
     ${o.days ? `Usually about ${plural(more, 'more trading day')}.` : ''} ${pct(o.fail)} fail${still > 0.005 ? ` · ${pct(still)} still going after 60 days` : ''}.</p></div>`;
 }
 

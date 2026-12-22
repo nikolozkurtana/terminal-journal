@@ -153,7 +153,7 @@ function week() {
   const mx = Math.max(1e-9, ...vals.map(x => Math.abs(x.v))), tot = vals.reduce((s, x) => s + x.v, 0), n = vals.reduce((s, x) => s + x.n, 0);
   const past = weeks(5).slice(0, 4), had = past.filter(w => w.s.closed), avg = had.reduce((s, w) => s + w.u.tot, 0) / had.length, lw = past[3];
   const line = (k, v, note) => `<div class="kvl"><span>${k} <small class="t3">${note}</small></span><b class="${tone(v)}">${v == null ? '—' : fu(v)}</b></div>`;
-  return `<div class="card fill">${head('var(--green)', 'This week', `<b class="mono ${tone(tot)}">${fu(tot)}</b> · ${n} trade${n === 1 ? '' : 's'}`,
+  return `<div class="card card-fill">${head('var(--green)', 'This week', `<b class="mono ${tone(tot)}">${fu(tot)}</b> · ${n} trade${n === 1 ? '' : 's'}`,
     `<div style="display:flex;gap:6px"><button class="btn ghost sm" data-act="week" data-week="${mon}">Review</button><button class="btn sm" data-act="share-week" data-week="${mon}">${icon('share', 14)} Share</button></div>`)}
     <div class="wkb">${vals.map(x => `<div data-go="journal/${x.d}" style="cursor:pointer" data-tip="${esc(dateLabel(x.d))}\n${x.n ? fu(x.v) + ' · ' + x.n + ' trade' + (x.n > 1 ? 's' : '') : 'No trades'}"><em class="${tone(x.v)}">${x.n ? fu(x.v, 1) : ''}</em><i class="${!x.n ? 'no' : x.v < 0 ? 'neg' : ''}" style="height:${x.n ? Math.max(4, (Math.abs(x.v) / mx) * 76) : 3}%"></i><small>${dateLabel(x.d, { weekday: 'short' })}</small></div>`).join('')}</div>
     <div class="wk-l">${line('Last week', lw.s.closed ? lw.u.tot : null, lw.s.closed ? plural(lw.s.closed, 'trade') : 'no trades')}${had.length > 1 ? line('Usual week', avg, `average of the last ${had.length}`) : ''}</div></div>`;
