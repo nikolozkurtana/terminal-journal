@@ -1,11 +1,12 @@
 // Journal: calendar + day plan/review (autosaved), weekly reviews.
-import { stats, mondayOf, addDays, parseYmd, ymd, rOf } from './core.js';
+import { stats as statsR, statsU, mondayOf, addDays, parseYmd, ymd, rOf } from './core.js';
 import { S, cfg, saveDay, saveNote } from './db.js';
-import { $, $$, esc, fR, f$, pct, plural, tone, icon, seg, segVal, chips, chipVals, sheet, today, dateLabel, relDay, MOODS, toast, initials } from './ui.js';
+import { $, $$, esc, fR, f$, fu, fuShort, uv, pct, plural, tone, icon, seg, segVal, chips, chipVals, sheet, today, dateLabel, relDay, MOODS, toast, initials } from './ui.js';
 import { tradeItem, hasPlan, hasReview, catColor, firstLine } from './parts.js';
 
 let mode = 'days', sel = today(), month = sel.slice(0, 7), seen = sel; // seen: the day it was when the page was last open
 const live = () => S.trades.filter(t => t.test !== 'back'); // backtests never count in the journal
+const stats = ts => ({ ...statsR(ts), u: statsU(ts, uv).tot }); // u: the total in the unit picked with R / $ / %
 const dayStats = d => stats(live().filter(t => t.date === d));
 const segT = (...a) => seg(...a).replace('data-seg=', 'data-toggle data-seg=');
 
@@ -16,14 +17,14 @@ function calendar() {
   const ms = stats(live().filter(t => t.date.startsWith(month)));
   let cells = ['M', 'T', 'W', 'T', 'F', 'S', 'S', 'Σ'].map(d => `<div class="cal-wd">${d}</div>`).join(''), g = 0, r = 0;
   for (let d = start; d <= end; d = addDays(d, 1)) {
-    const s = dayStats(d), v = s.closed ? s.totR : 0, cls = !s.n ? '' : v > 0.0001 ? 'g' : v < -0.0001 ? 'r' : '', D = S.days[d];
+    const s = dayStats(d), v = s.u, cls = !s.n ? '' : v > 0.0001 ? 'g' : v < -0.0001 ? 'r' : '', D = S.days[d];
     if (d.startsWith(month)) { if (cls === 'g') g++; if (cls === 'r') r++; }
     cells += `<button class="cd ${cls} ${d.startsWith(month) ? '' : 'out'} ${d === sel ? 'sel' : ''} ${d === today() ? 'now' : ''}" data-d="${d}"
-      aria-label="${dateLabel(d)}${s.n ? `, ${plural(s.n, 'trade')}, ${fR(s.totR)}` : ''}"><b>${+d.slice(8)}</b>${s.n ? `<span>${fR(s.totR, 1)}</span>` : ''}
+      aria-label="${dateLabel(d)}${s.n ? `, ${plural(s.n, 'trade')}, ${fu(s.u)}` : ''}"><b>${+d.slice(8)}</b>${s.n ? `<span>${fuShort(s.u)}</span>` : ''}
       <div class="dots">${hasPlan(D) ? '<i style="background:var(--blue)"></i>' : ''}${hasReview(D) ? '<i style="background:var(--violet)"></i>' : ''}</div></button>`;
     if (parseYmd(d).getDay() === 0) {
       const mon = addDays(d, -6), w = stats(live().filter(t => t.date >= mon && t.date <= d));
-      cells += `<button class="cw" data-week="${mon}" aria-label="Week of ${dateLabel(mon)} review">${w.n ? `<b class="${tone(w.totR)}">${fR(w.totR, 1)}</b>` : ''}<span>${S.notes.some(n => n.id === 'week-' + mon) ? '✓' : mon > today() ? '' : 'review'}</span></button>`;
+      cells += `<button class="cw" data-week="${mon}" aria-label="Week of ${dateLabel(mon)} review">${w.n ? `<b class="${tone(w.u)}">${fuShort(w.u)}</b>` : ''}<span>${S.notes.some(n => n.id === 'week-' + mon) ? '✓' : mon > today() ? '' : 'review'}</span></button>`;
     }
   }
   return `<div class="cal-h"><button class="btn icon sm ghost" data-m="-1" aria-label="Previous month">${icon('left', 16)}</button>
@@ -82,9 +83,9 @@ export function openWeek(mon) {
         <div><small>Win rate</small><b>${pct(s.win)}</b></div><div><small>Rules</small><b>${pct(s.rules)}</b></div></div>
       <div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--green)"></span>Day by day</div>
         ${days.map(d => { const x = stats(ts.filter(t => t.date === d)), D = S.days[d];
-          return `<button class="li" data-go="journal/${d}"><span class="li-ic ${x.totR > 0 ? 'win' : x.totR < 0 ? 'loss' : ''}" style="font:600 11px var(--mono)">${parseYmd(d).toLocaleDateString('en-GB', { weekday: 'short' })}</span>
+          return `<button class="li" data-go="journal/${d}"><span class="li-ic ${x.u > 0 ? 'win' : x.u < 0 ? 'loss' : ''}" style="font:600 11px var(--mono)">${parseYmd(d).toLocaleDateString('en-GB', { weekday: 'short' })}</span>
             <span class="li-m"><div class="li-t">${esc(D?.lesson || firstLine(D?.well || D?.improve) || (x.n ? `${x.n} trade${x.n > 1 ? 's' : ''}` : 'No trades'))}</div><div class="li-s">${dateLabel(d)}${D?.grade ? ' · grade ' + esc(D.grade) : ''}</div></span>
-            <span class="li-r"><b class="${tone(x.totR)}">${x.n ? fR(x.totR) : ''}</b></span></button>`; }).join('')}</div>
+            <span class="li-r"><b class="${tone(x.u)}">${x.n ? fu(x.u) : ''}</b></span></button>`; }).join('')}</div>
       <div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--violet)"></span>Review</div>
         <label class="fld"><span>What worked</span><textarea class="inp" data-k="best">${esc(w.best || '')}</textarea></label>
         <label class="fld"><span>Biggest mistake</span><textarea class="inp" data-k="worst">${esc(w.worst || '')}</textarea></label>
@@ -106,12 +107,12 @@ function weeksView() {
   const mons = new Set([mondayOf(today()), ...live().map(t => mondayOf(t.date)), ...S.notes.filter(n => n.kind === 'week').map(n => n.week)]);
   return [...mons].sort().reverse().map(m => {
     const ts = live().filter(t => t.date >= m && t.date <= addDays(m, 6)), s = stats(ts), wn = S.notes.find(n => n.id === 'week-' + m);
-    const bars = [...Array(7)].map((_, i) => stats(ts.filter(t => t.date === addDays(m, i))).totR).filter((b, i) => i < 5 || b), mx = Math.max(0.5, ...bars.map(Math.abs));
+    const bars = [...Array(7)].map((_, i) => stats(ts.filter(t => t.date === addDays(m, i))).u).filter((b, i) => i < 5 || b), mx = Math.max(...bars.map(Math.abs)) || 1;
     return `<button class="card li" style="margin:0 0 10px;width:100%;padding:14px 16px" data-week="${m}">
       <span class="li-m"><div class="li-t">Week of ${dateLabel(m, { day: 'numeric', month: 'short', year: 'numeric' })}</div>
         <div class="li-s">${plural(s.n, 'trade')} · ${pct(s.win)} win · rules ${pct(s.rules)}${wn?.focus ? ' · focus: ' + esc(wn.focus) : ''}</div></span>
       <span style="display:flex;align-items:center;gap:3px;height:30px;margin-right:10px">${bars.map(b => `<i style="width:6px;border-radius:2px;height:${Math.max(8, (Math.abs(b) / mx) * 100)}%;background:${b > 0 ? 'var(--green)' : b < 0 ? 'var(--red)' : 'var(--t4)'}"></i>`).join('')}</span>
-      <span class="li-r"><b class="${tone(s.totR)}">${fR(s.totR)}</b><small>${wn?.updated ? '✓ reviewed' : 'not reviewed'}</small></span></button>`;
+      <span class="li-r"><b class="${tone(s.u)}">${fu(s.u)}</b><small>${wn?.updated ? '✓ reviewed' : 'not reviewed'}</small></span></button>`;
   }).join('');
 }
 

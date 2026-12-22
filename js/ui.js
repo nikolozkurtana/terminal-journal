@@ -17,6 +17,7 @@ export const fP = (v, d = 2) => (!ok(v) ? '—' : sgn(v) + Math.abs(v).toFixed(d
 // A trade's result in the unit picked in the corner: R, $ or % of its account.
 export const uv = t => { if (cfg.unit === 'R') return rOf(t); const u = usdOf(t), size = sizeOf(t); return cfg.unit === '$' ? u : u != null && size ? (u / size) * 100 : null; };
 export const fu = (v, d) => (cfg.unit === '$' ? f$(v) : cfg.unit === '%' ? fP(v, d) : fR(v, d));
+export const fuShort = v => (cfg.unit === '$' && !cfg.priv && Math.abs(v) >= 1000 ? `${v < 0 ? '−' : '+'}$${fN(Math.abs(v) / 1000, 1)}k` : fu(v, 1)); // for calendar cells
 export const tone = v => (!ok(v) || Math.abs(v) < 1e-9 ? '' : v > 0 ? 'up' : 'dn');
 export const num = money; // "25,310.25", "$50,000" and "12,5" all read right
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
