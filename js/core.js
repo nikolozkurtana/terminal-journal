@@ -265,7 +265,7 @@ export function windowsIn(a, b, tz, open, close) {
   const out = [], day = ymd(new Date(a.getTime() - 2 * 864e5));
   for (let i = 0; i < 5; i++) {
     const d = addDays(day, i), f = wallTime(d, open, tz), t = wallTime(close <= open ? addDays(d, 1) : d, close, tz);
-    if (t > a && f < b) out.push([new Date(Math.max(f, a)), new Date(Math.min(t, b))]);
+    if (t > a && f < b) out.push([new Date(Math.max(f, a)), new Date(Math.min(t, b)), f, t]); // the part inside a–b, then the whole window
   }
   return out;
 }

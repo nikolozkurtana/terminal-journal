@@ -98,7 +98,7 @@ function market() {
   const bar = (f, t, c, cls, tip) => `<i class="tl-bar ${cls}" style="left:${pos(f).toFixed(2)}%;width:${Math.max(0.5, pos(t) - pos(f)).toFixed(2)}%;--c:${c}" data-tip="${esc(tip)}"></i>`;
   const ses = MARKETS.map(m => ({ m, ws: open(windowsIn(a, b, m.tz, m.open, m.close), m.tz) }));
   const ov = ses[1].ws.flatMap(([f1, t1]) => ses[2].ws.map(([f2, t2]) => [Math.max(f1, f2), Math.min(t1, t2)])).filter(([f, t]) => t > f);
-  const kz = KILLZONES.flatMap(([k, o, c]) => open(windowsIn(a, b, 'America/New_York', o, c), 'America/New_York').map(([f, t]) => bar(f, t, KZC[k], 'kz', `${k} killzone · ${hm(f)}–${hm(t)}`)));
+  const kz = KILLZONES.flatMap(([k, o, c]) => open(windowsIn(a, b, 'America/New_York', o, c), 'America/New_York').map(([f, t, f0, t0]) => bar(f, t, KZC[k], 'kz', `${k} killzone · ${hm(f0)}–${hm(t0)}`)));
   const byT = new Map();
   for (const e of cal()) if (e.at >= +a && e.at < +b && e.impact !== 'Holiday') { const k = Math.round(e.at / 6e4); if (!byT.has(k)) byT.set(k, []); byT.get(k).push(e); }
   const news = [...byT.values()].map(g => `<span class="tl-ev ${g.some(e => e.impact === 'High') ? 'hi' : ''}" style="left:${pos(g[0].at).toFixed(2)}%" data-tip="${esc(hm(g[0].at) + '\n' + g.map(e => `${e.country} ${e.title}`).join('\n'))}">${esc([...new Set(g.map(e => e.country))].join('/'))}${g.length > 1 ? ' ×' + g.length : ''}</span>`).join('');
@@ -111,7 +111,7 @@ function market() {
   const lbl = (x, s) => `<div class="tl-l"><b>${x}</b><small>${s}</small></div>`, wk = [0, 6].includes(a.getDay());
   return `<div class="card">${head('var(--ac)', 'Today’s sessions', wk ? 'Weekend: the markets are closed' : `Your time (${gmt()}) · killzones are New York windows`, more('session', 'Session'))}
     <div class="tl" id="tl">${lbl('', '')}<div class="tl-h">${[0, 3, 6, 9, 12, 15, 18, 21].map(h => `<span style="left:${(h / 24) * 100}%">${String(h).padStart(2, '0')}</span>`).join('')}</div>
-      ${ses.map(({ m, ws }) => lbl(m.city, ws.length ? `${hm(ws[0][0])}–${hm(ws.at(-1)[1])}` : 'closed') + `<div class="tl-t">${ws.map(([f, t]) => bar(f, t, m.c, '', `${m.city} · ${hm(f)}–${hm(t)}`)).join('')}</div>`).join('')}
+      ${ses.map(({ m, ws }) => lbl(m.city, ws.length ? `${hm(ws[0][2])}–${hm(ws[0][3])}` : 'closed') + `<div class="tl-t">${ws.map(([f, t, f0, t0]) => bar(f, t, m.c, '', `${m.city} · ${hm(f0)}–${hm(t0)}`)).join('')}</div>`).join('')}
       ${lbl('Overlap', 'London + NY')}<div class="tl-t">${ov.map(([f, t]) => bar(f, t, 'var(--ac)', 'ov', `London and New York both open · ${hm(f)}–${hm(t)}`)).join('')}</div>
       ${lbl('Killzones', 'ICT windows')}<div class="tl-t">${kz.join('')}</div>
       ${lbl('News', byT.size ? `${[...byT.values()].flat().filter(e => e.impact === 'High').length} high impact` : 'nothing listed')}<div class="tl-t">${news}</div>
@@ -151,9 +151,12 @@ function spread() {
 function week() {
   const mon = mondayOf(today()), vals = [...Array(7)].map((_, i) => { const d = addDays(mon, i), ts = live().filter(t => t.date === d); return { d, n: ts.length, v: statsU(ts, uv).tot }; });
   const mx = Math.max(1e-9, ...vals.map(x => Math.abs(x.v))), tot = vals.reduce((s, x) => s + x.v, 0), n = vals.reduce((s, x) => s + x.n, 0);
-  return `<div class="card">${head('var(--green)', 'This week', `<b class="mono ${tone(tot)}">${fu(tot)}</b> · ${n} trade${n === 1 ? '' : 's'}`,
+  const past = weeks(5).slice(0, 4), had = past.filter(w => w.s.closed), avg = had.reduce((s, w) => s + w.u.tot, 0) / had.length, lw = past[3];
+  const line = (k, v, note) => `<div class="kvl"><span>${k} <small class="t3">${note}</small></span><b class="${tone(v)}">${v == null ? '—' : fu(v)}</b></div>`;
+  return `<div class="card fill">${head('var(--green)', 'This week', `<b class="mono ${tone(tot)}">${fu(tot)}</b> · ${n} trade${n === 1 ? '' : 's'}`,
     `<div style="display:flex;gap:6px"><button class="btn ghost sm" data-act="week" data-week="${mon}">Review</button><button class="btn sm" data-act="share-week" data-week="${mon}">${icon('share', 14)} Share</button></div>`)}
-    <div class="wkb">${vals.map(x => `<div data-go="journal/${x.d}" style="cursor:pointer" data-tip="${esc(dateLabel(x.d))}\n${x.n ? fu(x.v) + ' · ' + x.n + ' trade' + (x.n > 1 ? 's' : '') : 'No trades'}"><em class="${tone(x.v)}">${x.n ? fu(x.v, 1) : ''}</em><i class="${!x.n ? 'no' : x.v < 0 ? 'neg' : ''}" style="height:${x.n ? Math.max(4, (Math.abs(x.v) / mx) * 76) : 3}%"></i><small>${dateLabel(x.d, { weekday: 'short' })}</small></div>`).join('')}</div></div>`;
+    <div class="wkb">${vals.map(x => `<div data-go="journal/${x.d}" style="cursor:pointer" data-tip="${esc(dateLabel(x.d))}\n${x.n ? fu(x.v) + ' · ' + x.n + ' trade' + (x.n > 1 ? 's' : '') : 'No trades'}"><em class="${tone(x.v)}">${x.n ? fu(x.v, 1) : ''}</em><i class="${!x.n ? 'no' : x.v < 0 ? 'neg' : ''}" style="height:${x.n ? Math.max(4, (Math.abs(x.v) / mx) * 76) : 3}%"></i><small>${dateLabel(x.d, { weekday: 'short' })}</small></div>`).join('')}</div>
+    <div class="wk-l">${line('Last week', lw.s.closed ? lw.u.tot : null, lw.s.closed ? plural(lw.s.closed, 'trade') : 'no trades')}${had.length > 1 ? line('Usual week', avg, `average of the last ${had.length}`) : ''}</div></div>`;
 }
 function world() {
   const on = MARKETS.filter(m => isOpen(m));
@@ -164,9 +167,12 @@ function liveVs() {
   const L = S.trades.filter(t => t.test !== 'back'), B = S.trades.filter(t => t.test === 'back'), sl = stats(L), sb = stats(B);
   const col = (name, ts, s) => { const u = statsU(ts, uv); return `<div><small>${name}</small><b class="${tone(u.tot)}">${ts.length ? fu(u.tot) : '—'}</b><span>${plural(ts.length, 'trade')} · ${pct(s.win)} win · avg ${fu(u.avg)}</span></div>`; };
   const gap = sl.closed >= 10 && sb.closed >= 10 && sl.win != null && sb.win != null ? Math.round((sl.win - sb.win) * 100) : null;
+  const avgOf = ts => (ts.length ? `<span class="${tone(statsU(ts, uv).avg)}">${fu(statsU(ts, uv).avg)}</span>` : '<span class="t3">—</span>');
+  const rows = group(L.filter(isClosed), 'setup').filter(x => x.k !== '—').sort((a, b) => b.n - a.n).slice(0, 4).map(x => `<div class="kvl" data-act="setup" data-k="${esc(x.k)}" style="cursor:pointer"><span>${esc(x.k)}</span><b>${avgOf(x.ts)} <span class="t3">/</span> ${avgOf(B.filter(t => t.setup === x.k && isClosed(t)))}</b></div>`);
   return `<div class="card">${head('var(--amber)', 'Live vs backtest', 'Is your execution matching your research?')}
     <div class="vs">${col('Live', L, sl)}${col('Backtest', B, sb)}</div>
-    <p class="hint" style="margin-top:12px">${gap == null ? 'Log 10+ live trades, and 10+ on the Backtest page, to compare.' : gap < -5 ? `Live wins ${-gap} points less often than your backtests. That gap is execution: entries, patience, management.` : gap > 5 ? `Live is beating your backtests by ${gap} points. Keep doing what you do.` : 'Live and backtest are in line. Your edge is transferring.'}</p></div>`;
+    ${rows.length ? `<div class="lbl" style="margin:16px 0 4px">Average per trade · live, then backtest</div>${rows.join('')}` : ''}
+    <p class="hint" style="margin-top:12px">${gap == null ? 'Log 10+ live trades, and 10+ on the <a class="acc" href="#/backtest">Backtest page</a>, to compare.' : gap < -5 ? `Live wins ${-gap} points less often than your backtests. That gap is execution: entries, patience, management.` : gap > 5 ? `Live is beating your backtests by ${gap} points. Keep doing what you do.` : 'Live and backtest are in line. Your edge is transferring.'}</p></div>`;
 }
 const recent = () => `<div class="card">${head('var(--pink)', 'Recent trades', '', more('trades', 'All trades'))}${live().slice(0, 6).map(t => tradeItem(t)).join('') || '<p class="empty">No trades yet. Press N to log one.</p>'}</div>`;
 
