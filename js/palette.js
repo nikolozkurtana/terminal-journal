@@ -24,7 +24,7 @@ const commands = act => [
   { ic: 'flask', t: 'Backtest', s: 'Demo accounts, kept out of your live stats', k: '0', run: go(act, 'backtest') },
   { ic: 'brain', t: 'Ask AI about my journal', s: 'Gemini finds the patterns in your stats and notes', run: go(act, 'stats/report') },
   { ic: 'calc', t: 'Risk calculator', s: 'Contracts for your stop and risk', run: () => act('calc') },
-  { ic: 'upload', t: 'Import trades from CSV', s: 'From your broker or platform', run: () => act('import') },
+  { ic: 'upload', t: 'Import trades', s: 'A CSV, or the report MT4 / MT5 saves', run: () => act('import') },
   { ic: 'grid', t: 'Customize dashboard', s: 'Move and hide widgets', run: () => act('customize') },
   { ic: 'palette', t: 'Looks', s: 'Themes, accent, background, motion', run: () => act('looks') },
   { ic: 'mail', t: 'Mailbox', run: () => act('mail') },

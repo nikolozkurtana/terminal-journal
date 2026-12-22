@@ -1,5 +1,5 @@
 // My trades: a list with your own columns, days, months and highlights. Live / backtest / account filters, bulk edits and CSV import.
-import { stats, rOf, usdOf, dirOf, stopPts, excursion, outcome, SESSIONS, minutesBetween, parseCSV, sessionAt, chrono, ymd, money, localFrom } from './core.js';
+import { stats, rOf, usdOf, dirOf, stopPts, excursion, outcome, SESSIONS, minutesBetween, parseCSV, tableIn, sessionAt, chrono, ymd, money, localFrom } from './core.js';
 import { S, cfg, saveCfg, saveTrades, deleteTrades, exportCSV, instruments, demoOf, sizeOf, acctName, inAcct } from './db.js';
 import { $, $$, esc, fR, f$, fN, fP, fu, uv, pct, plural, tone, icon, dateLabel, seg, segVal, chips, chipVals, tog, sheet, closeLayer, toast, num, uid, spark } from './ui.js';
 import { tradeItem, acctOptions } from './parts.js';
@@ -160,7 +160,7 @@ function frame() {
   const setups = [...new Set(S.trades.map(t => t.setup).filter(Boolean))], live = S.trades.filter(t => t.test !== 'back'), nb = S.trades.length - live.length;
   root.innerHTML = `<div class="pg">
     <header class="ph"><div><h1>My trades</h1><p>${live.length} live${nb ? ` · ${nb} backtest` : ''}${live.length ? ' · since ' + dateLabel(live.at(-1).date, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</p></div>
-      <div class="ph-r"><button class="btn only-d" data-act="import">${icon('upload', 15)} Import</button><button class="btn only-d" data-csv>${icon('download', 15)} CSV</button>
+      <div class="ph-r"><button class="btn only-d" data-act="import" data-tip="A CSV, or the report MT4 / MT5 saves">${icon('upload', 15)} Import</button><button class="btn only-d" data-csv>${icon('download', 15)} CSV</button>
         <button class="btn ac" data-act="new-trade">${icon('plus', 15)} Log trade</button></div></header>
     <div class="fbar">
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -199,7 +199,7 @@ function paint() {
       <span>${pct(s.win)} win</span><span>PF ${fN(s.pf)}</span><span>avg ${fR(s.avgR)}</span>` : '')
     + (view === 'list' ? `<span style="margin-left:auto;display:flex;gap:6px">${sel || !ts.length ? '' : `<button class="btn sm ghost" data-b="select">${icon('check', 14)} Select</button>`}<button class="btn sm ghost only-d" data-cols>${icon('columns', 14)} Columns</button></span>` : '');
   $('#tl', root).innerHTML = !ts.length ? `<div class="card"><p class="empty">${S.trades.length ? 'No trades match these filters.' : 'No trades yet. Log your first one, or bring your history in from your broker’s CSV.'}</p>
-      ${S.trades.length ? '' : `<div style="display:flex;gap:8px;margin-top:12px"><button class="btn ac" data-act="new-trade">${icon('plus', 15)} Log a trade</button><button class="btn" data-act="import">${icon('upload', 15)} Import CSV</button></div>`}</div>`
+      ${S.trades.length ? '' : `<div style="display:flex;gap:8px;margin-top:12px"><button class="btn ac" data-act="new-trade">${icon('plus', 15)} Log a trade</button><button class="btn" data-act="import" data-tip="A CSV, or the report MT4 / MT5 saves">${icon('upload', 15)} Import trades</button></div>`}</div>`
     : view === 'days' ? daysView(ts) : view === 'months' ? monthsView(ts) : view === 'hl' ? hlView(ts) : listView(ts);
 }
 
@@ -309,7 +309,7 @@ const FIELDS = [
   ['date', 'Date', 'date opendate entrydate tradedate day opened openedat openat createdat datetime opentime entrytime time'],
   ['time', 'Entry time', 'entrytime opentime timeopen time'],
   ['timeOut', 'Exit time', 'exittime closetime timeclose closedate exitdate closed closedat closeat time@2'],
-  ['instrument', 'Instrument', 'symbol instrument ticker market contract asset product'],
+  ['instrument', 'Instrument', 'symbol instrument ticker market contract asset product item'],
   ['side', 'Side · buy or sell', 'side direction buysell action marketpos longshort type'],
   ['entry', 'Entry price', 'entry entryprice openprice priceopen avgentry avgentryprice buyprice avgprice price'],
   ['exit', 'Exit price', 'exit exitprice closeprice priceclose avgexit avgexitprice sellprice price@2'],
@@ -351,6 +351,14 @@ function hm(s) {
   if (m[3]) { const pm = /p/i.test(m[3]); h = h === 12 ? (pm ? 12 : 0) : pm ? h + 12 : h; }
   return h < 24 && +m[2] < 60 ? `${pad(h)}:${m[2]}` : '';
 }
+// MetaTrader saves its report as a UTF-16 web page; everything else is CSV.
+async function readRows(file) {
+  const b = new Uint8Array(await file.arrayBuffer()), text = new TextDecoder(b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : 'utf-8').decode(b);
+  const rows = !/^\s*<(!doctype|html|table)/i.test(text) ? parseCSV(text)
+    : [...new DOMParser().parseFromString(text, 'text/html').querySelectorAll('tr')].map(r => [...r.cells].filter(c => !c.classList.contains('hidden')).map(c => c.textContent.trim())).filter(r => r.length);
+  const known = new Set(FIELDS.flatMap(f => f[2].map(a => a.split('@')[0])));
+  return legs(tableIn(rows, c => known.has(norm(c))));
+}
 // Exports with a buy leg and a sell leg per round trip (Tradovate style) become entry / exit / side columns.
 function legs(rows) {
   const h = rows[0].map(norm), [bp, sp, bt, st] = ['buyprice', 'sellprice', 'boughttimestamp', 'soldtimestamp'].map(k => h.indexOf(k));
@@ -364,13 +372,13 @@ function legs(rows) {
 const dupKey = t => [t.test === 'back' ? demoOf(t).id : '', t.date, t.time, t.instrument, t.entry, t.exit].join('|');
 
 export function importCSV(acct = '') {
-  const inp = Object.assign(document.createElement('input'), { type: 'file', accept: '.csv,text/csv,text/plain' });
+  const inp = Object.assign(document.createElement('input'), { type: 'file', accept: '.csv,.txt,.htm,.html,text/csv,text/plain,text/html' });
   inp.onchange = async () => {
     const file = inp.files[0];
     if (!file) return;
     if (file.size > 10e6) return toast('That file is over 10 MB', { err: true });
     let rows;
-    try { rows = legs(parseCSV(await file.text())); } catch { return toast('Could not read that file', { err: true }); }
+    try { rows = await readRows(file); } catch { return toast('Could not read that file', { err: true }); }
     if (rows.length < 2) return toast('No rows found in that file', { err: true });
     mapSheet(rows, acct);
   };
@@ -422,6 +430,7 @@ function mapSheet(rows, acct) {
     let bad = 0;
     for (const r of data) {
       const g = k => (m[k] >= 0 ? String(r[m[k]] ?? '').trim() : '');
+      if (/^(balance|credit|deposit|withdraw)/i.test(g('side'))) continue; // money moved in or out, not a trade
       let date = parseDate(g('date'), dm), time = hm(g('time')) || hm(g('date')), timeOut = hm(g('timeOut'));
       if (!date) { bad++; continue; }
       const fd = date; // zoned ISO stamps are local already; everything else moves from the file's zone

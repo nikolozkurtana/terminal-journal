@@ -458,6 +458,13 @@ export function forecast(vals, { n = 50, sims = 2000, rnd = Math.random } = {}) 
 }
 
 // ---------- CSV ----------
+// A broker report has title lines above its table and more tables below: keep the first one with at least three known columns.
+export function tableIn(rows, known) {
+  const at = rows.slice(0, 80).findIndex(r => new Set(r.filter(c => known(c))).size >= 3);
+  if (at < 1) return rows; // a plain file starts with its header
+  const end = rows.findIndex((r, i) => i > at && r.filter(c => String(c).trim()).length < 2);
+  return rows.slice(at, end < 0 ? undefined : end);
+}
 export function parseCSV(text) {
   text = String(text).replace(/^﻿/, '');
   const head = text.slice(0, text.indexOf('\n') + 1 || undefined), cnt = ch => head.split(ch).length - 1;

@@ -46,7 +46,7 @@ export default statsPage({
   path: 'backtest',
   demo: current,
   head: () => `<header class="ph"><div><h1>Backtest</h1><p>Practice accounts with their own trades and stats. Nothing here counts in your live results.</p></div>
-      <div class="ph-r"><button class="btn" data-demo-edit>${icon('edit', 15)} Edit account</button><button class="btn only-d" data-act="import">${icon('upload', 15)} Import CSV</button>
+      <div class="ph-r"><button class="btn" data-demo-edit>${icon('edit', 15)} Edit account</button><button class="btn only-d" data-act="import" data-tip="A CSV, or the report MT4 / MT5 saves">${icon('upload', 15)} Import</button>
         <button class="btn ac" data-act="new-trade">${icon('plus', 15)} Log backtest</button></div></header>
     <div class="demos">${cfg.demos.map(tile).join('')}<button class="card new" data-demo-new>${icon('plus', 18)}New account</button></div>`,
   onClick(e) {
