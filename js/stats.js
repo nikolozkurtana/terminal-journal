@@ -5,8 +5,9 @@ import { $, esc, fR, fN, pct, plural, tone, icon, kpi, hbars, mountCurve, seg, s
 import { weekly, tradeItem, gmt } from './parts.js';
 import { aiKey, setAiKey, askJSON } from './ai.js';
 import { patternCard, patternLines, setupsView } from './insight.js';
+import { exitsView, exitLines } from './exits.js';
 
-const TABS = [['overview', 'Overview'], ['setups', 'Setups'], ['edge', 'Edge'], ['mind', 'Mind'], ['breakdowns', 'Breakdowns'], ['report', 'Report']];
+const TABS = [['overview', 'Overview'], ['setups', 'Setups'], ['exits', 'Exits'], ['edge', 'Edge'], ['mind', 'Mind'], ['breakdowns', 'Breakdowns'], ['report', 'Report']];
 const UNIT = { R: 'R multiples', $: 'dollars', '%': '% of account' };
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], WDL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const GRADES = ['A+', 'A', 'B', 'C'], READY_W = ['Prime', 'Ready', 'Needs work', 'Sit out', 'Not rated'];
@@ -16,7 +17,7 @@ let range = 'all', inst = '', tab = 'overview', root = null, ci = 0, curve = nul
 // The backtesting account on show (Backtest page), or undefined on Analytics, which only ever counts live trades.
 const demo = () => src.demo?.();
 const pool = () => (demo() ? demoTrades(demo()) : S.trades.filter(t => t.test !== 'back'));
-const tabs = () => (demo() ? [TABS[0], ['trades', 'Trades'], TABS[1], TABS[2], TABS[4]] : TABS); // Mind and Report read the live journal
+const tabs = () => (demo() ? [TABS[0], ['trades', 'Trades'], ...TABS.filter(t => ['setups', 'exits', 'edge', 'breakdowns'].includes(t[0]))] : TABS); // Mind and Report read the live journal
 function scope() {
   const from = demo() || range === 'all' ? '' : addDays(today(), 1 - +range); // a backtest's dates are history, so "last 30 days" says nothing
   return pool().filter(t => t.date >= from && (!inst || t.instrument === inst));
@@ -260,6 +261,7 @@ function aiPrompt(ts, words = true) {
     '',
     '== PATTERNS THAT STAND OUT (average R against all other trades) ==',
     ...(patternLines(ts).length ? patternLines(ts) : ['None beyond normal luck']),
+    ...(exitLines(ts).length ? ['', '== EXITS ==', ...exitLines(ts)] : []),
   ].join('\n');
   // Newest days first until the ~12k character budget is used, then printed oldest first.
   const from = addDays(today(), -29), out = [];
@@ -329,7 +331,7 @@ async function copyPrompt(ts) {
 }
 
 // ---------- page ----------
-const VIEWS = { overview, trades, setups: ts => setupsView(ts, demo()), edge, mind, breakdowns, report };
+const VIEWS = { overview, trades, setups: ts => setupsView(ts, demo()), exits: exitsView, edge, mind, breakdowns, report };
 function draw(anim) {
   const sb = $('#sb', root), ts = scope();
   ci = 0; curve = null;

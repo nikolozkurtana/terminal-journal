@@ -349,6 +349,26 @@ export function habits(ts, { maxTrades = 0, maxRiskPct = 0, account = 0 } = {}) 
   return Object.fromEntries(Object.entries(H).map(([k, a]) => [k, { n: a.length, r: sumR(a), usd: sumU(a), avg: a.length ? sumR(a) / a.length : null, ts: a }]));
 }
 
+// ---------- exits: how far price went for and against a trade while it was open ----------
+// t.hi and t.lo are the highest and lowest price you saw in the trade. In R, from prices alone; null for a side that isn't known.
+export function excursion(t) {
+  const sp = stopPts(t), d = dirOf(t);
+  if (!sp || !d) return { mfe: null, mae: null };
+  const at = p => ((p - t.entry) * d) / sp, out = has(t.exit) ? at(t.exit) : 0, far = d > 0 ? t.hi : t.lo, near = d > 0 ? t.lo : t.hi;
+  return { mfe: has(far) ? Math.max(0, out, at(far)) : null, mae: has(near) ? Math.max(0, -out, -at(near)) : out <= -0.98 ? -out : null }; // a full stop-out went all the way by itself
+}
+const TARGETS = [1, 1.5, 2, 2.5, 3, 4, 5], STOPS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
+// What the same entries would have made with a fixed target, or with a tighter stop and the same money at risk (so a bigger size).
+export function exitStats(ts) {
+  const c = ts.filter(isClosed).map(t => ({ t, r: rOf(t), fee: riskOf(t) ? (t.fees || 0) / riskOf(t) : 0, ...excursion(t) })), add = (a, f) => a.reduce((s, x) => s + f(x), 0), e = 1e-9;
+  const up = c.filter(x => x.mfe != null), dn = c.filter(x => x.mae != null), win = up.filter(x => x.r > 0.05), lose = up.filter(x => x.r < -0.05);
+  const heat = dn.filter(x => x.r > 0.05).map(x => x.mae).sort((a, b) => a - b), best = add(win, x => x.mfe);
+  return { both: up.filter(x => x.mae != null), kept: best ? Math.min(1, add(win, x => x.r) / best) : null, left: add(win, x => Math.max(0, x.mfe - x.r)),
+    heat: heat.length ? heat[Math.ceil(heat.length * 0.9) - 1] : null, losers: lose.length, turned: lose.filter(x => x.mfe >= 1 - e).length,
+    target: { n: up.length, now: add(up, x => x.r), list: TARGETS.map(k => ({ k, hit: up.filter(x => x.mfe >= k - e).length, tot: add(up, x => (x.mfe >= k - e ? k - x.fee : x.r)) })) },
+    stop: { n: dn.length, now: add(dn, x => x.r), list: STOPS.map(s => ({ s, hit: dn.filter(x => x.mae >= s - e).length, tot: add(dn, x => (x.mae >= s - e ? -1 - x.fee / s : x.r / s)) })) } };
+}
+
 // ---------- findings: kinds of trades that did better or worse than all your others ----------
 // dims: [id, t => name | names | nothing]. The gap in average R is measured against the normal spread of your trades (z);
 // a small gap, or one from a handful of trades, is left out because luck explains it. Results: strongest first, no repeats.

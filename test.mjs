@@ -158,5 +158,14 @@ near(fd.list[0].k === 'London' ? fd.list[0].avg : -fd.list[0].avg, fd.list[0].k 
 const part = [...Array(60)].map((_, i) => ({ date: J.addDays('2025-03-03', i), entry: 100, stop: 90, exit: i < 10 ? 130 : i % 2 ? 110 : 90, wide: i < 20 ? 'w' : 'x', slim: i < 10 ? 's' : 'y' })), two = [['wide', t => t.wide], ['slim', t => t.slim]];
 assert.deepStrictEqual(J.findings(part, two).list.map(f => f.k), ['s']);
 assert.deepStrictEqual(J.findings(part.map((t, i) => (i >= 10 && i < 20 ? { ...t, exit: 125 } : t)), two).list.length, 1);
+// Exits: how far a trade went each way, and the what-ifs
+const xl = { date: '2025-03-03', entry: 100, stop: 90, exit: 120, hi: 130, lo: 95 }, xs = { ...xl, stop: 110, exit: 90, hi: 104, lo: 70 }, xx = { ...xl, exit: 90, hi: 112, lo: null };
+assert.deepStrictEqual(J.excursion(xl), { mfe: 3, mae: 0.5 });
+assert.deepStrictEqual(J.excursion(xs), { mfe: 3, mae: 0.4 });
+assert.deepStrictEqual(J.excursion(xx), { mfe: 1.2, mae: 1 }); // stopped out: the low is implied
+assert.deepStrictEqual(J.excursion({ ...xl, hi: null, lo: null }), { mfe: null, mae: null });
+const xe = J.exitStats([xl, xx]), xt = (k, v) => +xe[k].list.find(x => x[k === 'stop' ? 's' : 'k'] === v).tot.toFixed(3);
+assert.deepStrictEqual([xe.target.now, xt('target', 1), xt('target', 2), xt('target', 3), xt('stop', 0.4), xt('stop', 0.6)], [1, 2, 1, 2, -2, 2.333]);
+assert.deepStrictEqual([xe.turned, xe.losers, xe.heat, xe.left, +xe.kept.toFixed(3)], [1, 1, 0.5, 1, 0.667]);
 assert.deepStrictEqual(J.findings(mix.slice(0, 5), [['session', t => t.session]]).list, []);
 console.log('all tests passed');

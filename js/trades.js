@@ -1,5 +1,5 @@
 // My trades: a list with your own columns, days, months and highlights. Live / backtest / account filters, bulk edits and CSV import.
-import { stats, rOf, usdOf, dirOf, stopPts, outcome, SESSIONS, minutesBetween, parseCSV, sessionAt, chrono, ymd, money, localFrom } from './core.js';
+import { stats, rOf, usdOf, dirOf, stopPts, excursion, outcome, SESSIONS, minutesBetween, parseCSV, sessionAt, chrono, ymd, money, localFrom } from './core.js';
 import { S, cfg, saveCfg, saveTrades, deleteTrades, exportCSV, instruments, demoOf, sizeOf, acctName, inAcct } from './db.js';
 import { $, $$, esc, fR, f$, fN, fP, fu, uv, pct, plural, tone, icon, dateLabel, seg, segVal, chips, chipVals, tog, sheet, closeLayer, toast, num, uid, spark } from './ui.js';
 import { tradeItem, acctOptions } from './parts.js';
@@ -32,6 +32,8 @@ const COLS = {
   target: ['Target', t => fN(t.target), 'm r t2'],
   exit: ['Exit', t => fN(t.exit), 'm r t2'],
   size: ['Size', t => t.contracts ?? '', 'm r t2'],
+  mfe: ['Best R', t => { const x = excursion(t).mfe; return x == null ? '' : '+' + fN(x, 2); }, 'm r t2'],
+  mae: ['Worst R', t => { const x = excursion(t).mae; return x == null ? '' : '−' + fN(x, 2); }, 'm r t2'],
   held: ['Held', t => { const m = minutesBetween(t.time, t.timeOut); return m == null ? '' : m + 'm'; }, 'm r t3'],
   r: ['R', t => { const r = rOf(t); return `<span class="${tone(r)}">${r == null ? 'open' : fR(r)}</span>`; }, 'm r', 'r'],
   usd: ['P&amp;L', t => `<span class="${tone(usdOf(t))}">${f$(usdOf(t))}</span>`, 'm r', 'usd'],
@@ -311,6 +313,8 @@ const FIELDS = [
   ['side', 'Side · buy or sell', 'side direction buysell action marketpos longshort type'],
   ['entry', 'Entry price', 'entry entryprice openprice priceopen avgentry avgentryprice buyprice avgprice price'],
   ['exit', 'Exit price', 'exit exitprice closeprice priceclose avgexit avgexitprice sellprice price@2'],
+  ['hi', 'Highest price', 'high highest highprice maxprice'],
+  ['lo', 'Lowest price', 'low lowest lowprice minprice'],
   ['stop', 'Stop', 'stop stoploss sl'],
   ['target', 'Target', 'target takeprofit tp'],
   ['contracts', 'Contracts', 'contracts qty quantity filledqty size volume lots lot'],
@@ -425,7 +429,7 @@ function mapSheet(rows, acct) {
       if (!zoned(g('timeOut'))) timeOut = localFrom(fd, timeOut, tz)[1];
       const sym = g('instrument').toUpperCase().slice(0, 20), inst = sym ? keys.find(k => sym.startsWith(k.toUpperCase())) || sym : def;
       const t = { id: uid(), date, time, timeOut, instrument: inst, session: sessionAt(date, time), setup: g('setup').slice(0, 80), grade: '', bias: '',
-        entry: money(g('entry')), stop: money(g('stop')), target: money(g('target')), exit: money(g('exit')), contracts: money(g('contracts')), pv: cfg.pv[inst] ?? null,
+        entry: money(g('entry')), stop: money(g('stop')), target: money(g('target')), exit: money(g('exit')), hi: money(g('hi')), lo: money(g('lo')), contracts: money(g('contracts')), pv: cfg.pv[inst] ?? null,
         fees: null, risk: null, pnl: null, rules: true, model: [], mistakes: [], emotions: [], notes: g('notes').slice(0, 5000), imgIds: [], ...book, exec: {}, why: '', htf: '', ltf: '' };
       if (t.contracts != null) t.contracts = Math.abs(t.contracts);
       // Buy, B, BOT, Long / Sell, S, SLD, Short; an order type such as Limit or Stop says nothing about direction

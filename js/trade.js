@@ -1,13 +1,13 @@
 // Trade detail, the full-page trade form (live risk maths, limits, execution, psychology) and chart viewer (drawing lives in draw.js).
 import { rOf, usdOf, riskOf, plannedRR, stopPts, dirOf, sizeFor, outcome, sessionAt, minutesBetween, stats, SESSIONS } from './core.js';
-import { S, cfg, saveCfg, saveTrade, deleteTrade, getImg, putImg, instruments, demoOf, demoTrades, sizeOf, acctName, inAcct } from './db.js';
+import { S, cfg, saveCfg, saveTrade, deleteTrade, loadImgs, putImg, instruments, demoOf, demoTrades, sizeOf, acctName, inAcct } from './db.js';
 import { acctOptions } from './parts.js';
 import { $, $$, esc, fR, f$, fN, fu, uv, pct, plural, tone, icon, sheet, pushLayer, topLayer, closeLayer, toast, seg, segVal, chips, chipVals, rate, tog, num, uid, today, nowHM, relDay, dateLabel, compress } from './ui.js';
 import { shareTrade } from './share.js';
 import { panzoom, redraw } from './draw.js';
+import { hiLoWarn, moveText, pathBar } from './exits.js';
 
 const TFS = ['', 'HTF', 'Weekly', 'Daily', '4H', '1H', '15m', '5m', '1m', 'Entry', 'Result'];
-const loadImgs = async t => (await Promise.all((t.imgIds || []).map(getImg))).filter(Boolean).map(im => ({ ...im }));
 const segT = (...a) => seg(...a).replace('data-seg=', 'data-toggle data-seg=');
 const SECTIONS = [
   ['when', 'When and what', 'Date, times, instrument and session.', 'var(--cyan)'],
@@ -52,6 +52,7 @@ async function showDetail(L, body, id) {
         ${[['Entry', fN(t.entry)], ['Stop', fN(t.stop)], ['Target', fN(t.target)], ['Exit', fN(t.exit)], ['Size', t.contracts ? `${t.contracts} ct` : '—'], ['Stop pts', fN(stopPts(t))],
           ['Risk', f$(risk, false)], ['Risk %', size && risk ? pct(risk / size, 2) : '—'], ['Planned', rr == null ? '—' : '1:' + fN(rr, 1)], ['Fees', t.fees ? f$(t.fees, false) : '—'],
           ['Held', held == null ? '—' : held + ' min'], ['P&L', f$(u)], ...rated.map(([k, x]) => [k, x + '/10'])].map(([k, x]) => `<div><small>${k}</small><b>${x}</b></div>`).join('')}</div>
+      ${pathBar(t)}
       ${ex.length ? `<div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--orange)"></span>Execution</div><div class="mlist">${ex.map(([k, l]) => {
         const good = k === 'stop' || k === 'plan' ? t.exec[k] : !t.exec[k];
         return `<div class="${good ? 'on' : ''}"><span class="ck" style="${good ? '' : 'border-color:var(--red);color:var(--red)'}">${icon(good ? 'check' : 'x', 11, 3)}</span>${l}: ${t.exec[k] ? 'yes' : 'no'}</div>`;
@@ -100,7 +101,7 @@ export async function tradeForm(id, { date, dup, reopen, demo } = {}) { // demo:
     t = structuredClone(x);
     try { imgs = await loadImgs(t); } catch (e) { return toast('Could not read this trade’s charts: ' + e.message, { err: true }); } // opening without them would drop them on save
   } else if (dup) {
-    t = { ...structuredClone(dup), id: uid(), date: today(), time: nowHM(), timeOut: '', exit: null, pnl: null, imgIds: [], mistakes: [], emotions: [], notes: '', why: '',
+    t = { ...structuredClone(dup), id: uid(), date: today(), time: nowHM(), timeOut: '', exit: null, hi: null, lo: null, pnl: null, imgIds: [], mistakes: [], emotions: [], notes: '', why: '',
       rules: true, exec: {}, conf: null, focus: null, created: undefined, updated: undefined };
     if (t.test === 'back') Object.assign(t, { date: dup.date, time: '' }); // a backtest carries on where it was, not today
     t.session = sessionAt(t.date, t.time);
@@ -123,7 +124,7 @@ export async function tradeForm(id, { date, dup, reopen, demo } = {}) { // demo:
   });
 }
 
-const NUMS = ['entry', 'stop', 'target', 'exit', 'contracts', 'fees', 'risk', 'pnl'];
+const NUMS = ['entry', 'stop', 'target', 'exit', 'hi', 'lo', 'contracts', 'fees', 'risk', 'pnl'];
 function mountForm(L, body, t, imgs, done) {
   const removed = [], insts = [...new Set([...instruments(), t.instrument].filter(Boolean))];
   const setups = [...new Set([...cfg.setups, ...S.trades.map(x => x.setup)].filter(Boolean))];
@@ -160,7 +161,8 @@ function mountForm(L, body, t, imgs, done) {
         <div class="row2"><div class="fld"><span>Bias</span>${segT('bias', ['Bullish', 'Bearish', 'Neutral'], t.bias, 'sm')}</div><div class="fld"><span>Grade</span>${segT('grade', ['A+', 'A', 'B', 'C'], t.grade, 'sm')}</div></div>
         <div class="row2"><div class="fld"><span>Bias timeframe</span>${segT('htf', ['W', 'D', '4H', '1H'], t.htf, 'sm')}</div><div class="fld"><span>Entry timeframe</span>${segT('ltf', ['15m', '5m', '3m', '1m'], t.ltf, 'sm')}</div></div>
         <div class="fld"><span>Confluences · <b id="mc">${(t.model || []).length}/${model.length}</b></span>${chips('model', model, t.model || [], 'var(--green)')}</div>`)}
-      ${sec('exec', EXEC.map(([k, l]) => `<div class="yn"><span>${l}</span>${segT('x-' + k, [['yes', 'Yes'], ['no', 'No']], ynv(t.exec?.[k]), 'sm')}</div>`).join(''))}
+      ${sec('exec', `<div class="row2">${[['hi', 'Highest price'], ['lo', 'Lowest price']].map(([k, l]) => `<label class="fld"><span>${l} <span class="t3">while you were in</span></span><input class="inp num" name="${k}" inputmode="decimal" value="${n(t[k])}" placeholder="optional"></label>`).join('')}</div>
+        <p class="hint" id="xh" style="margin:-4px 0 14px"></p>` + EXEC.map(([k, l]) => `<div class="yn"><span>${l}</span>${segT('x-' + k, [['yes', 'Yes'], ['no', 'No']], ynv(t.exec?.[k]), 'sm')}</div>`).join(''))}
       ${sec('psych', `${[['conf', 'Confidence'], ['focus', 'Focus'], ['setupRating', 'Setup quality']].map(([k, l]) => `<div class="rt"><span>${l}</span>${rate(k, t[k])}<b id="rv-${k}">${t[k] || '–'}</b></div>`).join('')}
         <div class="fld" style="margin-top:14px"><span>Felt good</span>${chips('emotions', good, t.emotions || [], 'var(--green)')}</div>
         <div class="fld"><span>Felt off</span>${chips('hurt', hurt, t.emotions || [], 'var(--amber)')}</div>
@@ -222,6 +224,8 @@ function mountForm(L, body, t, imgs, done) {
       ['Planned', rr == null ? '—' : `<span class="${rr < 0 ? 'dn' : ''}">1:${fN(rr, 1)}</span>`], ['Result', `<span class="${tone(r)}">${r == null ? '—' : fR(r)}</span>`],
       ['P&L', `<span class="${tone(u)}">${f$(u)}</span>`], [`Size @${bal ? (cfg.riskPct || 1) + '%' : 'risk $'}`, size == null ? '—' : `${size} ct`],
     ].map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
+    const far = hiLoWarn(o) || (o.exit != null && moveText(o));
+    $('#xh', f).textContent = far || 'Read them off the chart, from entry to exit. Analytics → Exits then shows if your targets and stops fit.'; $('#xh', f).classList.toggle('dn', !!hiLoWarn(o));
     const w = [];
     if (rp != null && rp > (cfg.maxRiskPct || 2) / 100) w.push(['', `This trade risks ${pct(rp, 1)} of your account, above your ${cfg.maxRiskPct || 2}% max.`]);
     if (size === 0 && sp) w.push(['amber', `Your stop is too wide for ${cfg.riskPct || 1}% risk on ${esc(o.instrument)}. Even 1 contract is over budget.`]);

@@ -26,7 +26,7 @@ const dashOrder = saved => WIDGETS.reduce((o, w, i) => { if (!o.includes(w)) o.s
 export const cfg = (() => {
   let raw = {};
   try { raw = JSON.parse(localStorage.getItem('cfg') || '{}') || {}; } catch { /* corrupt → defaults */ }
-  const c = { ...structuredClone(DEF), ...raw, pv: { ...DEF.pv, ...(raw.pv || {}) }, map: { ...DEF.map, ...(raw.map || {}) },
+  const c = { ...structuredClone(DEF), ...raw, pv: Object.keys(raw.pv || {}).length ? raw.pv : { ...DEF.pv }, map: { ...DEF.map, ...(raw.map || {}) },
     look: { ...DEF.look, ...(raw.look || {}) }, study: { ...DEF.study, ...(raw.study || {}) } };
   if (raw.risk != null && c.riskUsd == null) c.riskUsd = raw.risk; // v1 stored a default risk $ as `risk`
   delete c.risk;
@@ -159,14 +159,16 @@ export async function exportJSON() {
   const [trades, days, imgs, notes] = await Promise.all([all('trades'), all('days'), all('imgs'), all('notes')]);
   download(`terminal-journal-${ymd(new Date())}.json`, JSON.stringify({ app: 'terminal-journal', v: 3, at: new Date().toISOString(), cfg, trades, days, imgs, notes }), 'application/json');
 }
+// A trade's charts, as copies: drawing on one mustn't change what is stored until it's saved.
+export const loadImgs = async t => (await Promise.all((t.imgIds || []).map(getImg))).filter(Boolean).map(im => ({ ...im }));
 const yesNo = v => (v === true ? 'yes' : v === false ? 'no' : '');
 export function exportCSV(list = S.trades, name = 'trades') {
-  const cols = ['date', 'time', 'timeOut', 'instrument', 'direction', 'session', 'setup', 'grade', 'bias', 'entry', 'stop', 'target', 'exit',
+  const cols = ['date', 'time', 'timeOut', 'instrument', 'direction', 'session', 'setup', 'grade', 'bias', 'entry', 'stop', 'target', 'exit', 'high', 'low',
     'contracts', 'fees', 'stopPts', 'risk$', 'pnl$', 'R', 'rulesFollowed', 'model', 'mistakes', 'emotions', 'minutes', 'test', 'account',
     'confidence', 'focus', 'setupRating', 'stopHonoured', 'exitedAsPlanned', 'revenge', 'overLimit', 'htf', 'ltf', 'why', 'notes'];
   const q = v => { const s = v == null ? '' : String(v); return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rows = list.slice().sort(chrono).map(t => [t.date, t.time, t.timeOut, t.instrument, dirOf(t) > 0 ? 'long' : dirOf(t) < 0 ? 'short' : '',
-    t.session, t.setup, t.grade, t.bias, t.entry, t.stop, t.target, t.exit, t.contracts, t.fees, stopPts(t), round(riskOf(t)), round(usdOf(t)),
+    t.session, t.setup, t.grade, t.bias, t.entry, t.stop, t.target, t.exit, t.hi, t.lo, t.contracts, t.fees, stopPts(t), round(riskOf(t)), round(usdOf(t)),
     round(rOf(t), 3), t.rules !== false ? 'yes' : 'no', (t.model || []).join(' | '), (t.mistakes || []).join(' | '), (t.emotions || []).join(' | '),
     minutesBetween(t.time, t.timeOut), t.test === 'back' ? 'backtest' : 'live', acctName(t), t.conf, t.focus, t.setupRating,
     yesNo(t.exec?.stop), yesNo(t.exec?.plan), yesNo(t.exec?.revenge), yesNo(t.exec?.limit), t.htf, t.ltf, t.why, t.notes].map(q).join(','));
@@ -194,7 +196,7 @@ export async function importJSON(text) {
   const trades = d.trades.filter(t => typeof t?.id === 'string' && isDate(t.date)).map(t => ({
     id: t.id.slice(0, 40), date: t.date, time: str(t.time, 5), timeOut: str(t.timeOut, 5), instrument: str(t.instrument, 20),
     session: str(t.session, 20), setup: str(t.setup, 80), grade: str(t.grade, 3), bias: str(t.bias, 10),
-    entry: n(t.entry), stop: n(t.stop), target: n(t.target), exit: n(t.exit), contracts: n(t.contracts), pv: n(t.pv), fees: n(t.fees),
+    entry: n(t.entry), stop: n(t.stop), target: n(t.target), exit: n(t.exit), hi: n(t.hi), lo: n(t.lo), contracts: n(t.contracts), pv: n(t.pv), fees: n(t.fees),
     risk: n(t.risk), pnl: n(t.pnl), rules: t.rules !== false, model: arr(t.model), mistakes: arr(t.mistakes), emotions: arr(t.emotions),
     notes: str(t.notes), imgIds: arr(t.imgIds), created: n(t.created), updated: n(t.updated),
     conf: r10(t.conf), focus: r10(t.focus), setupRating: r10(t.setupRating), test: t.test === 'back' ? 'back' : 'live',

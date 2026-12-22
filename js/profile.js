@@ -1,5 +1,5 @@
 // Profile (replaces settings): rank, account & risk, instruments, your lists, data, install.
-import { S, cfg, saveCfg, exportJSON, exportCSV, importJSON, storageInfo } from './db.js';
+import { S, cfg, saveCfg, saveTrades, exportJSON, exportCSV, importJSON, storageInfo } from './db.js';
 import { progress, RANKS } from './core.js';
 import { applyLooks } from './looks.js';
 import { $, $$, esc, icon, sheet, toast, num, initials, plural, f$, fN, dateLabel } from './ui.js';
@@ -120,6 +120,12 @@ export function openProfile() {
   });
   body.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.ladd) { e.preventDefault(); addItem(e.target); } });
   body.addEventListener('focusout', e => { if (e.target.dataset?.ladd && e.target.value.trim()) addItem(e.target); });
+  // A corrected $ per point: trades keep the value they were saved with, so offer to fix them all in one go.
+  body.addEventListener('change', e => {
+    const r = e.target.closest('.pi-r'); if (!r) return;
+    const k = $('[data-pk]', r).value.trim(), v = num($('[data-pv]', r).value), old = v > 0 ? S.trades.filter(t => t.instrument === k && t.pv !== v) : [];
+    if (old.length) toast(`${plural(old.length, k + ' trade')} saved with another $ per point`, { action: 'Update to $' + fN(v), onAction: async () => { await saveTrades(old.map(t => ({ ...t, pv: v }))); toast(`${plural(old.length, 'trade')} updated`, { action: 'Undo', onAction: () => saveTrades(old) }); } });
+  });
   body.addEventListener('change', async e => {
     if (e.target.id !== 'pr' || !e.target.files[0]) return;
     const file = e.target.files[0]; e.target.value = '';
