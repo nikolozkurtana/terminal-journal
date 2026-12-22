@@ -1,5 +1,5 @@
 // Profile (replaces settings): rank, account & risk, instruments, your lists, data, install.
-import { S, cfg, saveCfg, saveTrades, exportJSON, exportCSV, importJSON, storageInfo } from './db.js';
+import { S, cfg, saveCfg, saveTrades, exportJSON, exportCSV, importJSON, storageInfo, fillRisk } from './db.js';
 import { progress, RANKS } from './core.js';
 import { applyLooks } from './looks.js';
 import { $, $$, esc, icon, sheet, toast, num, initials, plural, f$, fN, dateLabel } from './ui.js';
@@ -156,6 +156,6 @@ export function openProfile() {
       catch { /* share sheet dismissed */ }
     }
   });
-  L.onClose = () => { if (timer) save(); dispatchEvent(new Event('cfg')); };
+  L.onClose = () => { if (timer) save(); fillRisk(); dispatchEvent(new Event('cfg')); };
   draw();
 }

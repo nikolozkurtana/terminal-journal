@@ -1,6 +1,6 @@
 // Dashboard: widgets you can show, hide and reorder (cfg.dash). Every result follows the R / $ / % toggle; backtests stay out.
 import { stats, statsU, group, rOf, isClosed, outcome, addDays, mondayOf, parseYmd, MARKETS, KILLZONES, windowsIn, partsIn, readiness, readyWord, habits, progress, dayStreak, hasPlan, isOpen } from './core.js';
-import { S, cfg, saveCfg, WIDGETS, sessionDay } from './db.js';
+import { S, cfg, saveCfg, WIDGETS, sessionDay, noRisk } from './db.js';
 import { $, esc, fR, fu, uv, pct, plural, tone, icon, kpi, gauge, donut, spark, smooth, mountCurve, sheet, seg, segVal, tog, today, dateLabel, timeIn, countdown, elapsed } from './ui.js';
 import { tradeItem, greet, gmt } from './parts.js';
 import { cal, nextRed } from './markets.js';
@@ -20,11 +20,12 @@ const open = (ws, tz) => ws.filter(([f]) => !['Sat', 'Sun'].includes(weekday(f, 
 function hello() {
   const g = greet(), td = today(), D = S.days[sessionDay()] || {}, rf = nextRed(), sc = readiness(D.ready), on = D.live && !D.ended;
   const p = progress({ trades: S.trades, days: S.days, notes: S.notes, study: cfg.study.min });
-  const st = dayStreak(new Set([...live().map(t => t.date), ...Object.values(S.days).filter(d => hasPlan(d) || d.grade || d.lesson).map(d => d.date)]), td);
+  const st = dayStreak(new Set([...live().map(t => t.date), ...Object.values(S.days).filter(d => hasPlan(d) || d.grade || d.lesson).map(d => d.date)]), td), lost = live().filter(noRisk).length;
   const chips = [
     on ? `<a class="sc green" href="#/session">${icon('play', 12)} Session live <small id="hl-el">${elapsed(Date.now() - D.live)}</small></a>`
       : `<a class="sc ${hasPlan(D) ? 'green' : 'amber'}" href="#/session">${icon(hasPlan(D) ? 'check' : 'target', 13)} ${hasPlan(D) ? 'Plan ready' : 'No plan yet'}</a>`,
     sc != null ? `<a class="sc" href="#/session">${icon('brain', 13)} ${readyWord(sc)} <small>${sc.toFixed(1)}</small></a>` : '',
+    lost ? `<button class="sc red" data-act="profile" data-tip="They have a result but no risk, so there is no R\nYour account size fills it in">${icon('alert', 13)} ${plural(lost, 'trade')} left out of the stats: set your account size</button>` : '',
     st ? `<span class="sc amber">${icon('flame', 13)} ${st}-day streak</span>` : '',
     `<button class="sc acc" data-act="profile">${icon('trophy', 13)} ${p.rank} <small>${p.xp.toLocaleString('en-US')} XP</small></button>`,
     rf && rf.at - Date.now() < 864e5 ? `<a class="sc red" href="#/markets">${icon('alert', 13)} ${esc(rf.country)} ${esc(rf.title)} <small id="hl-rf">${countdown(rf.at - Date.now())}</small></a>` : '',

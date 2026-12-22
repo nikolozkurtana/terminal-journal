@@ -1,6 +1,6 @@
 // Trade detail, the full-page trade form (live risk maths, limits, execution, psychology) and chart viewer (drawing lives in draw.js).
 import { rOf, usdOf, riskOf, plannedRR, stopPts, dirOf, sizeFor, outcome, sessionAt, minutesBetween, stats, SESSIONS } from './core.js';
-import { S, cfg, saveCfg, saveTrade, deleteTrade, loadImgs, putImg, instruments, demoOf, demoTrades, sizeOf, acctName, inAcct } from './db.js';
+import { S, cfg, saveCfg, saveTrade, deleteTrade, loadImgs, putImg, instruments, demoOf, demoTrades, sizeOf, acctName, inAcct, defRisk } from './db.js';
 import { acctOptions } from './parts.js';
 import { $, $$, esc, fR, f$, fN, fu, uv, pct, plural, tone, icon, sheet, pushLayer, topLayer, closeLayer, toast, seg, segVal, chips, chipVals, rate, tog, num, uid, today, nowHM, relDay, dateLabel, compress } from './ui.js';
 import { shareTrade } from './share.js';
@@ -181,7 +181,6 @@ function mountForm(L, body, t, imgs, done) {
   L.guard = () => !dirty || confirm('Discard your changes to this trade?');
 
   // The $ at risk when neither a stop with contracts nor a risk $ says so: your default, or your usual % of the account it's on.
-  const defRisk = o => (o.test !== 'back' && cfg.riskUsd) || (sizeOf(o) ? +((sizeOf(o) * (cfg.riskPct || 1)) / 100).toFixed(2) : null);
   const yn = k => { const v = segVal(f, 'x-' + k); return v === 'yes' ? true : v === 'no' ? false : null; };
   const read = () => {
     const fd = new FormData(f), o = { ...t };

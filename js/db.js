@@ -45,6 +45,11 @@ export const saveCfg = () => localStorage.setItem('cfg', JSON.stringify(cfg));
 export const demoOf = t => cfg.demos.find(d => d.id === t.acct) || cfg.demos[0];
 export const demoTrades = d => S.trades.filter(t => t.test === 'back' && demoOf(t) === d);
 export const sizeOf = t => (t.test === 'back' ? demoOf(t).size : cfg.account); // the balance a trade's % is measured against
+// What a trade risks when neither its stop nor a risk $ is known. Null until the account's size (or a default risk $) is set.
+export const defRisk = t => (t.test !== 'back' && cfg.riskUsd) || (sizeOf(t) ? +((sizeOf(t) * (cfg.riskPct || 1)) / 100).toFixed(2) : null);
+// A result without a risk has no R and drops out of every stat, so such trades get the default. Only in memory: it follows the setting until the trade is saved again.
+export const noRisk = t => usdOf(t) != null && rOf(t) == null;
+export const fillRisk = () => S.trades.filter(noRisk).forEach(t => { t.risk = defRisk(t); });
 export const acctName = t => (t.test === 'back' ? demoOf(t).name : cfg.props.find(p => p.id === t.acct)?.name || '');
 export const inAcct = id => ({ acct: id, test: cfg.demos.some(d => d.id === id) ? 'back' : 'live' }); // the account decides whether a trade is a backtest
 export const instruments = () => Object.keys(cfg.pv);
@@ -84,7 +89,7 @@ export async function load() {
   const [t, d, n] = await Promise.all([all('trades'), all('days'), all('notes')]);
   // v1 saved no timestamps: date old records by their own day, so forms open them as saved and feeds date them right
   for (const x of [...t, ...d]) x.updated ??= new Date(x.date + 'T12:00').getTime() || 1;
-  S.trades = t.sort(chrono).reverse();
+  S.trades = t.sort(chrono).reverse(); fillRisk();
   S.days = Object.fromEntries(d.map(x => [x.date, x]));
   S.notes = n.sort(newest);
   S.ready = true;
@@ -247,6 +252,9 @@ export async function importJSON(text) {
     for (const k of ['fast', 'globe']) if (yn(d.cfg[k]) != null) cfg[k] = d.cfg[k];
     if (['R', '$', '%'].includes(d.cfg.unit)) cfg.unit = d.cfg.unit;
     if (word(d.cfg.noteBg) || hex(d.cfg.noteBg)) cfg.noteBg = d.cfg.noteBg;
+    if (word(d.cfg.sound)) cfg.sound = d.cfg.sound;
+    if (+d.cfg.feePct >= 0 && str(d.cfg.feePct, 12)) cfg.feePct = str(d.cfg.feePct, 12);
+    if (Array.isArray(d.cfg.mailRead)) cfg.mailRead = [...new Set([...cfg.mailRead, ...d.cfg.mailRead.filter(x => typeof x === 'string').map(x => x.slice(0, 80))])].slice(-400);
     if (arr(d.cfg.cols).length) cfg.cols = arr(d.cfg.cols);
     if (Array.isArray(d.cfg.formHide)) cfg.formHide = arr(d.cfg.formHide);
     if (d.cfg.dash && typeof d.cfg.dash === 'object') {

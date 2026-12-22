@@ -1,6 +1,6 @@
 // My trades: a list with your own columns, days, months and highlights. Live / backtest / account filters, bulk edits and CSV import.
 import { stats, rOf, usdOf, dirOf, stopPts, excursion, outcome, SESSIONS, minutesBetween, parseCSV, tableIn, sessionAt, chrono, ymd, money, localFrom } from './core.js';
-import { S, cfg, saveCfg, saveTrades, deleteTrades, exportCSV, instruments, demoOf, sizeOf, acctName, inAcct } from './db.js';
+import { S, cfg, saveCfg, saveTrades, deleteTrades, exportCSV, instruments, demoOf, sizeOf, acctName, inAcct, defRisk } from './db.js';
 import { $, $$, esc, fR, f$, fN, fP, fu, uv, pct, plural, tone, icon, dateLabel, seg, segVal, chips, chipVals, tog, sheet, closeLayer, toast, num, uid, spark } from './ui.js';
 import { tradeItem, acctOptions } from './parts.js';
 
@@ -403,8 +403,8 @@ function mapSheet(rows, acct) {
     if (m && +m[1] > 12) { dmy = 'dmy'; break; }
     if (m && +m[2] > 12) break;
   }
-  const riskFor = a => { const to = inAcct(a), bal = sizeOf(to); return String((to.test === 'live' && cfg.riskUsd) || (bal ? +((bal * (cfg.riskPct || 1)) / 100).toFixed(2) : '')); };
-  let defRisk = riskFor(acct);
+  const riskFor = a => String(defRisk(inAcct(a)) ?? '');
+  let risk0 = riskFor(acct);
   const { body } = sheet(`<div class="sheet-h"><button class="btn sm" data-close>Cancel</button><b>Import trades</b><button class="btn sm ac" id="imp">Import</button></div>
     <div class="sheet-b">
       <p class="hint" style="margin:0 0 14px">${total > data.length ? `<b style="color:var(--amber)">${total} rows found; the first ${data.length} are read, so split the file to bring in the rest.</b>` : `${total} rows found.`}
@@ -416,7 +416,7 @@ function mapSheet(rows, acct) {
           .map(([v, l]) => `<option value="${v}" ${v === (H.includes('swap') ? 'server' : 'local') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="fld"><span>Fees % per side, for rows without a fee</span><input class="inp num" id="ifee" inputmode="decimal" value="${esc(cfg.feePct ?? '')}" placeholder="e.g. 0.0025 of the trade’s size, in and out"></label>
         <div class="row2"><label class="fld"><span>Instrument if the file has none</span><select class="inp" id="idef">${instruments().map(x => `<option>${esc(x)}</option>`).join('')}</select></label>
-          <label class="fld"><span>Risk $ per trade without a stop</span><input class="inp num" id="irisk" inputmode="decimal" value="${defRisk}" placeholder="needed for R"></label></div>
+          <label class="fld"><span>Risk $ per trade without a stop</span><input class="inp num" id="irisk" inputmode="decimal" value="${risk0}" placeholder="needed for R"></label></div>
         <label class="fld"><span>Import into</span><select class="inp" id="iacct">${acctOptions(acct)}</select></label>
         <div class="tog-r"><span>Skip trades already in the journal</span>${tog('idup', true)}</div></div>
       <div class="f-sec"><div class="lbl">Preview</div><div id="ipv"></div></div></div>`, { cls: 'narrow' });
@@ -460,7 +460,7 @@ function mapSheet(rows, acct) {
         <b><span class="${tone(usdOf(t))}">${f$(usdOf(t))}</span> · <span class="${tone(rOf(t))}">${rOf(t) == null ? 'no R' : fR(rOf(t))}</span></b></div>`).join('') : `<p class="empty">${dupes ? 'Everything in this file is already in the journal.' : 'No rows can be read with these columns yet. Start with the date column.'}</p>`)
       + `<p class="hint">${list.length} to import${list.length ? ` · net ${f$(list.reduce((a, t) => a + (usdOf(t) || 0), 0))}${list.some(t => t.fees) ? ` after ${f$(list.reduce((a, t) => a + (t.fees || 0), 0), false)} fees` : ''}` : ''}${dupes ? ` · ${dupes} already in the journal` : ''}${bad ? ` · ${bad} rows without a readable date` : ''}${list.some(t => rOf(t) == null) ? ' · rows without R need a stop column or a risk $' : ''}</p>`;
   };
-  $('#iacct', body).addEventListener('input', e => { const r = $('#irisk', body), v = riskFor(e.target.value); if (r.value === defRisk) r.value = v; defRisk = v; }); // the default follows the account until you type your own
+  $('#iacct', body).addEventListener('input', e => { const r = $('#irisk', body), v = riskFor(e.target.value); if (r.value === risk0) r.value = v; risk0 = v; }); // the default follows the account until you type your own
   body.addEventListener('input', preview);
   let busy = false; // a double click would import twice
   $('#imp', body).onclick = async () => {
