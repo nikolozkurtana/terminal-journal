@@ -935,7 +935,7 @@ body[data-page=map] .edge,body[data-page=map] .corner{display:none}
 .av.lg{width:58px;height:58px;font-size:20px}
 .pf-name,.pf-name:focus{height:auto;border:0;background:none;padding:2px 0;font-size:24px;font-weight:600;letter-spacing:-.03em;box-shadow:none}
 /* what stands out, and setups */
-.pat{display:grid;gap:18px 34px}
+.pat{display:grid;grid-template-columns:minmax(0,1fr);gap:18px 34px}
 @media(min-width:900px){.pat:not(.one),.pat.one .pat-l{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.pat.one .pat-l{gap:0 34px}}
 .pat .lbl{margin-bottom:6px}
 .pat-n{display:flex;gap:9px;align-items:flex-start;margin-top:14px;padding-top:12px;border-top:1px solid var(--b1)}.pat-n .i{flex:none;margin-top:2px}
