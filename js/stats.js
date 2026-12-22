@@ -1,13 +1,14 @@
 // Analytics: overview, edge, mind, breakdowns, report. Results follow the R / $ / % switch; win rate, profit factor and the edge score stay in R.
 import { stats, statsU, group, histogram, rOf, riskOf, plannedRR, minutesBetween, parseYmd, addDays, mondayOf, dayTotals, forecast, dirOf, isClosed, chrono, edgeScore, habits, readiness, readyWord, sessionAt, SESSIONS } from './core.js';
 import { S, cfg, download, saveCfg, demoTrades } from './db.js';
-import { $, esc, fR, fN, pct, plural, tone, icon, kpi, hbars, mountCurve, seg, segVal, today, nowHM, dateLabel, MOODS, initials, uv, fu, gauge, toast, sheet, tog } from './ui.js';
+import { $, esc, fR, fN, pct, plural, tone, icon, kpi, hbars, mountCurve, seg, segVal, today, nowHM, dateLabel, MOODS, initials, uv, fu, gauge, toast, sheet, tog, axis } from './ui.js';
 import { weekly, tradeItem, gmt } from './parts.js';
 import { aiKey, setAiKey, askJSON } from './ai.js';
 import { patternCard, patternLines, setupsView } from './insight.js';
 import { exitsView, exitLines } from './exits.js';
+import { whatView, pickRule } from './whatif.js';
 
-const TABS = [['overview', 'Overview'], ['setups', 'Setups'], ['exits', 'Exits'], ['edge', 'Edge'], ['mind', 'Mind'], ['breakdowns', 'Breakdowns'], ['report', 'Report']];
+const TABS = [['overview', 'Overview'], ['setups', 'Setups'], ['exits', 'Exits'], ['edge', 'Edge'], ['whatif', 'What if'], ['mind', 'Mind'], ['breakdowns', 'Breakdowns'], ['report', 'Report']];
 const UNIT = { R: 'R multiples', $: 'dollars', '%': '% of account' };
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], WDL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const GRADES = ['A+', 'A', 'B', 'C'], READY_W = ['Prime', 'Ready', 'Needs work', 'Sit out', 'Not rated'];
@@ -17,7 +18,7 @@ let range = 'all', inst = '', tab = 'overview', root = null, ci = 0, curve = nul
 // The backtesting account on show (Backtest page), or undefined on Analytics, which only ever counts live trades.
 const demo = () => src.demo?.();
 const pool = () => (demo() ? demoTrades(demo()) : S.trades.filter(t => t.test !== 'back'));
-const tabs = () => (demo() ? [TABS[0], ['trades', 'Trades'], ...TABS.filter(t => ['setups', 'exits', 'edge', 'breakdowns'].includes(t[0]))] : TABS); // Mind and Report read the live journal
+const tabs = () => (demo() ? [TABS[0], ['trades', 'Trades'], ...TABS.filter(t => ['setups', 'exits', 'edge', 'whatif', 'breakdowns'].includes(t[0]))] : TABS); // Mind and Report read the live journal
 function scope() {
   const from = demo() || range === 'all' ? '' : addDays(today(), 1 - +range); // a backtest's dates are history, so "last 30 days" says nothing
   return pool().filter(t => t.date >= from && (!inst || t.instrument === inst));
@@ -156,11 +157,10 @@ function ahead(closed) {
   const vals = statsU(closed, uv).pts.map(p => p.v), N = 50, sub = `Your own ${vals.length} results, drawn again at random 2,000 times`;
   if (vals.length < 20) return row('', card(`Your next ${N} trades`, 'What to expect if you keep trading like this', 'var(--ac)', `<p class="empty">Shows up after 20 closed trades (${vals.length} so far).</p>`));
   let s = vals.length; const f = forecast(vals, { n: N, rnd: () => (s = (s * 16807) % 2147483647) / 2147483647 }); // the same trades always draw the same picture
-  const end = f.bands[N], hi = Math.max(0, ...f.bands.map(b => b[4])), lo = Math.min(0, ...f.bands.map(b => b[0])), y = v => ((hi - v) / (hi - lo || 1)) * 100, x = i => (i / N) * 100;
+  const end = f.bands[N], { ticks, y, dec } = axis(f.bands.flatMap(b => [b[0], b[4]])), x = i => (i / N) * 100;
   const line = k => f.bands.map((b, i) => `${x(i).toFixed(2)},${y(b[k]).toFixed(2)}`), band = (a, b) => `M${line(b).join('L')}L${line(a).reverse().join('L')}Z`;
-  const raw = (hi - lo) / 5, p = 10 ** Math.floor(Math.log10(raw || 1)), step = [1, 2, 5, 10].map(m => m * p).find(v => v >= raw), ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(v);
   const fact = (k, v, note, cls = '') => `<div><small>${k}</small><b class="${cls}">${v}</b><span>${note}</span></div>`;
-  return row('', card(`Your next ${N} trades`, sub, 'var(--ac)', `<div class="fc"><div class="fc-c"><div class="fc-y">${ticks.map(v => `<span style="top:${y(v)}%">${fu(v, step < 1 ? 1 : 0)}</span>`).join('')}</div>
+  return row('', card(`Your next ${N} trades`, sub, 'var(--ac)', `<div class="fc"><div class="fc-c"><div class="fc-y">${ticks.map(v => `<span style="top:${y(v)}%">${fu(v, dec)}</span>`).join('')}</div>
       <div class="fc-p">${ticks.map(v => `<u class="${Math.abs(v) < 1e-9 ? 'z' : ''}" style="top:${y(v)}%"></u>`).join('')}<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="o" d="${band(0, 4)}"/><path class="i" d="${band(1, 3)}"/><path class="m" d="M${line(2).join('L')}"/></svg></div>
       <div class="fc-x">${[0, 10, 20, 30, 40, N].map(i => `<span style="left:${x(i)}%">${i || 'now'}</span>`).join('')}</div></div>
     <div class="fc-f">${fact('Middle outcome', fu(end[2]), `8 in 10 land between ${fu(end[0], 0)} and ${fu(end[4], 0)}`, tone(end[2]))}${fact('Ends in profit', f.up > 0.99 ? '99%+' : pct(f.up), `of the ${N}-trade runs`)}
@@ -373,7 +373,7 @@ async function copyPrompt(ts) {
 }
 
 // ---------- page ----------
-const VIEWS = { overview, trades, setups: ts => setupsView(ts, demo()), exits: exitsView, edge, mind, breakdowns, report };
+const VIEWS = { overview, trades, setups: ts => setupsView(ts, demo()), exits: exitsView, edge, whatif: whatView, mind, breakdowns, report };
 function draw(anim) {
   const sb = $('#sb', root), ts = scope();
   ci = 0; curve = null;
@@ -405,6 +405,8 @@ export const statsPage = opts => ({
     el.onclick = e => {
       opts.onClick?.(e);
       if (e.target.closest('[data-tog="aiwords"]')) { cfg.aiWords = !cfg.aiWords; saveCfg(); } // runs before the shared handler flips the switch
+      const wi = e.target.closest('[data-wi]')?.dataset.wi;
+      if (wi !== undefined) { pickRule(wi); draw(false); $(`[data-wi="${CSS.escape(wi)}"]`, el)?.focus({ preventScroll: true }); }
       const a = e.target.closest('[data-sa]')?.dataset.sa;
       if (a === 'csv') reportCSV(scope());
       else if (a === 'copy') copyPrompt(scope());

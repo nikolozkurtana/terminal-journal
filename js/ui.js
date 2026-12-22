@@ -256,6 +256,12 @@ export function hbars(rows, { c = 'var(--green)', empty = 'No data yet.' } = {})
     <div class="hb-t"><span>${esc(r.k)}</span><span class="hb-v">${r.right}</span></div>
     <div class="hb-track"><i class="${r.val < 0 ? 'neg' : ''}" style="width:${(Math.abs(r.val) / m) * 100}%;--c:${c}"></i></div></div>`).join('')}</div>`;
 }
+// A 0-100% scale for a chart, with 0 always on it and round gridlines.
+export function axis(vals) {
+  const hi = Math.max(0, ...vals), lo = Math.min(0, ...vals), sp = hi - lo || 1, p = 10 ** Math.floor(Math.log10(sp / 5)), step = [1, 2, 5, 10].map(m => m * p).find(v => v >= sp / 5), ticks = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(v);
+  return { ticks, y: v => ((hi - v) / sp) * 100, dec: step < 1 ? 1 : 0 };
+}
 // Equity curve with hover crosshair. pts: [{cum, dd, label}]
 export function mountCurve(el, pts, { c = '#22d3ee', fmt = v => fR(v) } = {}) {
   if (pts.length < 2) { el.innerHTML = '<p class="empty">Log at least 2 closed trades to see the curve.</p>'; return; }

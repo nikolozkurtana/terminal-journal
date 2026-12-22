@@ -441,6 +441,18 @@ export function passOdds(days, { target, dd, daily = 0, trailing = true, maxDays
   return { pass: pass / sims, fail: fail / sims, days: pass ? toPass / pass : null };
 }
 
+// ---------- what if: which of these trades you would still have taken with extra rules on ----------
+export function whatIf(ts, { stop = Infinity, max = Infinity, skip = () => false } = {}) {
+  const day = new Map(), kept = new Set();
+  for (const t of [...ts].sort(chrono)) {
+    const d = day.get(t.date) || { n: 0, lost: 0 };
+    if (skip(t) || d.n >= max || d.lost >= stop) continue;
+    d.n++; if (outcome(rOf(t)) === 'loss') d.lost++;
+    day.set(t.date, d); kept.add(t);
+  }
+  return kept;
+}
+
 // ---------- what the next n trades could look like: your own results, drawn again at random ----------
 export function forecast(vals, { n = 50, sims = 2000, rnd = Math.random } = {}) {
   const at = [...Array(n + 1)].map(() => new Float64Array(sims)), dips = new Float64Array(sims), runs = new Float64Array(sims);

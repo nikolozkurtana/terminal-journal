@@ -1,7 +1,7 @@
 // Network-first so updates land immediately; the cache keeps the app working offline.
 const C = 'terminal-v3';
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
-  ...['main', 'core', 'db', 'ui', 'parts', 'home', 'session', 'journal', 'trades', 'stats', 'backtest', 'markets', 'world', 'prop', 'study', 'map', 'hole', 'insight', 'exits', 'trade', 'draw', 'notes', 'editor',
+  ...['main', 'core', 'db', 'ui', 'parts', 'home', 'session', 'journal', 'trades', 'stats', 'backtest', 'markets', 'world', 'prop', 'study', 'map', 'hole', 'insight', 'exits', 'whatif', 'trade', 'draw', 'notes', 'editor',
     'profile', 'palette', 'looks', 'mail', 'share', 'ai'].map(f => `js/${f}.js`)];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });

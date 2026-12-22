@@ -177,4 +177,7 @@ let fi = 0; const fz = J.forecast([1, -1], { n: 4, sims: 3, rnd: () => (fi++ % 2
 // A broker report: title lines above, the Orders table below; a plain file stays as it is
 const rep = [['Report'], ['Name:', 'x'], ['Time', 'Symbol', 'Type', 'Price'], ['1', 'NQ', 'buy', '2'], ['Orders', ''], ['Time', 'Symbol', 'Type', 'Price'], ['1', 'NQ', 'buy', '2']], kn = c => ['Time', 'Symbol', 'Type', 'Price'].includes(c);
 assert.deepStrictEqual(J.tableIn(rep, kn), rep.slice(2, 4)); assert.strictEqual(J.tableIn(rep.slice(2), kn).length, 5);
+// What if: a day stops after a loss, a skipped trade never counts towards the day's limit, and no rules keep everything
+const wt = (date, time, r) => ({ date, time, pnl: r * 100, risk: 100 }), w1 = wt('2026-01-05', '10:00', -1), w2 = wt('2026-01-05', '11:00', 2), w3 = wt('2026-01-06', '10:00', 1), w4 = wt('2026-01-06', '11:00', 1), wAll = [w4, w2, w3, w1];
+assert.deepStrictEqual([J.whatIf(wAll).size, [...J.whatIf(wAll, { stop: 1 })], [...J.whatIf(wAll, { max: 1 })], [...J.whatIf(wAll, { max: 1, skip: t => t === w1 })]], [4, [w1, w3, w4], [w1, w3], [w2, w3]]);
 console.log('all tests passed');
