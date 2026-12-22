@@ -241,7 +241,9 @@ select option{background:#111}
 .lst-h{font:600 10px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--t3);margin:2px 0 6px}
 
 /* ============ form ============ */
-.f-sec{margin-top:24px}
+.f-sec{margin-top:24px;scroll-margin-top:76px}
+.pf-jump{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
+.ach-d{margin-top:16px}.ach-d summary{display:flex;align-items:center;gap:10px;cursor:pointer;padding:8px 0;list-style:none}.ach-d summary::-webkit-details-marker{display:none}.ach-d summary small{color:var(--t3);margin-left:auto}.ach-d summary svg{transition:transform .2s}.ach-d[open] summary svg{transform:rotate(180deg)}.ach-d .ach{margin-top:6px}
 .f-sec>.lbl{display:flex;align-items:center;gap:8px;margin-bottom:12px}
 .fld{display:block;margin-bottom:10px;min-width:0}
 .fld>span{display:block;font-size:11.5px;color:var(--t3);margin:0 0 6px 2px}

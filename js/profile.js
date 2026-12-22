@@ -49,30 +49,31 @@ export function openProfile() {
       <div class="pf-top"><span class="av lg" id="pav">${esc(initials(cfg.name))}</span><div style="flex:1;min-width:0">
         <input class="inp pf-name" id="pn" value="${esc(cfg.name)}" placeholder="Your name" maxlength="60" aria-label="Your name" autocomplete="given-name">
         <small class="t3">${plural(live.length, 'trade')} · ${plural(Object.keys(S.days).length, 'journal day')} · ${plural(S.notes.length, 'note')}${first ? ' · since ' + dateLabel(first, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</small></div></div>
+      <div class="pf-jump">${[['acc', 'Account & risk'], ['inst', 'Instruments'], [LISTS[0][0], 'Your lists'], ['data', 'Your data'], ['app', 'App']].map(([k, l]) => `<button class="btn sm" data-jump="${k}">${esc(l)}</button>`).join('')}</div>
 
       <div class="f-sec"><div class="rank"><span class="rank-ic">${icon('trophy', 24)}</span><div style="flex:1;min-width:0">
           <div class="lbl">Rank ${p.ri + 1} of ${RANKS.length}</div><b style="display:block;font-size:21px;letter-spacing:-.02em;margin-top:2px">${p.rank}</b>
           <div style="height:6px;border-radius:4px;background:var(--b1);overflow:hidden;margin:9px 0 5px"><i style="display:block;height:100%;width:${Math.round(p.pct * 100)}%;background:var(--ac);box-shadow:0 0 12px var(--ac)"></i></div>
           <small class="t3">${p.xp.toLocaleString('en-US')} XP${p.next ? ` · ${p.toNext.toLocaleString('en-US')} to ${p.next}` : ' · the top rank'}</small></div></div>
-        <div class="lbl" style="margin:18px 0 10px">Achievements · ${p.ach.filter(a => a.on).length}/${p.ach.length}</div>
+        <details class="ach-d"><summary><span class="lbl">Achievements · ${p.ach.filter(a => a.on).length}/${p.ach.length}</span>${p.ach.some(a => !a.on) ? `<small>Next: ${esc(p.ach.find(a => !a.on).name)}</small>` : ''}${icon('down', 14)}</summary>
         <div class="ach">${p.ach.map(a => `<div class="${a.on ? 'on' : ''}">${icon(a.on ? 'trophy' : 'star', 16)}<b>${esc(a.name)}</b><small>${esc(a.desc)}</small></div>`).join('')}</div>
-        <p class="hint">You earn XP by logging trades, planning and reviewing your days, writing notes and studying.</p></div>
+        <p class="hint">You earn XP by logging trades, planning and reviewing your days, writing notes and studying.</p></details></div>
 
-      <div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--orange)"></span>Account &amp; risk</div>
+      <div class="f-sec" data-sec="acc"><div class="lbl"><span class="dotc" style="--c:var(--orange)"></span>Account &amp; risk</div>
         <div class="row2">${NUMS.map(([k, l, ph]) => `<label class="fld"><span>${l}</span><input class="inp num" data-n="${k}" inputmode="decimal" value="${cfg[k] ?? ''}" placeholder="${ph}"></label>`).join('')}</div>
         <p class="hint" id="rh">${riskHint()}</p></div>
 
-      <div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--cyan)"></span>Instruments · $ per point per contract</div>
+      <div class="f-sec" data-sec="inst"><div class="lbl"><span class="dotc" style="--c:var(--cyan)"></span>Instruments · $ per point per contract</div>
         <div id="pi">${Object.entries(cfg.pv).map(([k, v]) => instRow(k, v)).join('')}</div>
         <button class="btn sm" id="pia" style="margin-top:4px">${icon('plus', 14)} Add instrument</button>
         <p class="hint">NQ $20 · MNQ $2 · ES $50 · MES $5. For a CFD like USTEC use your broker’s $ per point at 1 lot.</p></div>
 
-      ${LISTS.map(([k, l, c, h]) => `<div class="f-sec"><div class="lbl"><span class="dotc" style="--c:${c}"></span>${l}</div>
+      ${LISTS.map(([k, l, c, h]) => `<div class="f-sec" data-sec="${k}"><div class="lbl"><span class="dotc" style="--c:${c}"></span>${l}</div>
         <div class="chips" data-list="${k}" style="--c:${c}">${cfg[k].map(chip).join('')}
           <input class="inp chip-in" data-ladd="${k}" placeholder="+ Add" maxlength="60" enterkeyhint="done" aria-label="Add to ${l}"></div>
         <p class="hint">${h}</p></div>`).join('')}
 
-      <div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--green)"></span>Your data</div>
+      <div class="f-sec" data-sec="data"><div class="lbl"><span class="dotc" style="--c:var(--green)"></span>Your data</div>
         <p class="hint" style="margin:-4px 0 12px">Everything stays on this device. Nothing is uploaded. To move to a new phone: back up here, restore there.</p>
         <div class="pf-data">
           <button class="tcell" id="pb"><span class="li-ic">${icon('download', 16)}</span><div><b>Back up</b><small>${cfg.lastBackup ? 'Last ' + ago(cfg.lastBackup) : '<span style="color:var(--amber)">Never backed up</span>'}</small></div></button>
@@ -80,7 +81,7 @@ export function openProfile() {
           <button class="tcell" id="pc"><span class="li-ic">${icon('trades', 16)}</span><div><b>Export CSV</b><small>For Excel or Sheets</small></div></button>
           <button class="tcell" id="pst"><span class="li-ic">${icon('shield', 16)}</span><div><b>Storage</b><small id="pss">Checking…</small></div></button></div></div>
 
-      <div class="f-sec"><div class="lbl"><span class="dotc" style="--c:var(--blue)"></span>App</div>
+      <div class="f-sec" data-sec="app"><div class="lbl"><span class="dotc" style="--c:var(--blue)"></span>App</div>
         <div class="pf-data">
           <button class="tcell" id="pin" ${standalone() ? 'disabled' : ''}><span class="li-ic">${icon(standalone() ? 'check' : 'download', 16)}</span><div><b>${standalone() ? 'Installed' : 'Install app'}</b>
             <small>${standalone() ? 'Running as an app' : installEvt ? 'Adds it to your home screen' : 'Browser menu → Install app'}</small></div></button>
@@ -136,6 +137,7 @@ export function openProfile() {
   body.addEventListener('click', async e => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.jump) return $(`[data-sec="${b.dataset.jump}"]`, body).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     if (b.dataset.lrm !== undefined) {
       const k = b.closest('[data-list]').dataset.list, i = +b.dataset.lrm;
       if (k === 'categories' && cfg.categories.length < 2) return toast('Keep at least one note group');
