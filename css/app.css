@@ -108,7 +108,7 @@ select option{background:#111}
 @media(min-width:1024px){.live-pill{display:none}}
 
 /* ============ page frame ============ */
-main{min-height:100vh;min-height:100dvh;padding-top:var(--top)}
+#page{min-height:100vh;min-height:100dvh;padding-top:var(--top)}
 .pg{max-width:1240px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) 16px calc(var(--dock) + 40px + env(safe-area-inset-bottom));animation:pg .45s var(--ease)}
 @media(min-width:720px){.pg{padding-left:28px;padding-right:28px}}
 @media(min-width:1024px){.pg{padding:30px 48px 70px}}
@@ -1123,7 +1123,7 @@ span.nprop-v{cursor:default}span.nprop-v:hover{background:none}
 .ntag button:hover{opacity:1;background:rgba(255,255,255,.14)}
 .ntag-in{flex:1;min-width:70px;height:24px;background:none;border:0;outline:0;color:var(--tx);font-size:13px}
 .ntag-in::placeholder{color:var(--t4)}
-.nprop input[type=date]{background:none;border:0;outline:0;color:var(--t2);font:12.5px var(--mono);color-scheme:dark;cursor:pointer}
+.nprop input[type=date]{background:none;border:0;outline:0;color:var(--t2);font:12.5px var(--mono);color-scheme:dark;cursor:pointer}.nprop input[type=date]:invalid{color:var(--t4)}
 .nprop-go{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--ac2);padding:2px 6px;border-radius:5px}
 .nprop-go:hover{background:var(--acs)}
 .ntail{min-height:26vh;cursor:text}

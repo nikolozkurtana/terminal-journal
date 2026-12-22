@@ -291,7 +291,7 @@ function props() {
     <div class="nprop"><span class="nprop-k">${icon('folder', 15)} Folder</span><button class="nprop-v" data-w="folder"><span class="dotc" style="--c:${c ? catColor(c, cfg.categories) : 'var(--t3)'}"></span>${esc(c || 'Unfiled')}</button></div>
     <div class="nprop"><span class="nprop-k">${icon('tag', 15)} Tags</span><div class="nprop-v" data-w="tagbox">${n.tags.map(t => `<span class="ntag" style="--c:${tagC(t)}">${esc(t)}<button data-untag="${esc(t)}" aria-label="Remove tag ${esc(t)}">${icon('x', 11, 2.2)}</button></span>`).join('')}
       <input class="ntag-in" id="nwtag" list="nwtags" placeholder="${n.tags.length ? 'Add' : 'Empty'}" maxlength="30" autocomplete="off" aria-label="Add a tag"><datalist id="nwtags">${all.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div></div>
-    <div class="nprop"><span class="nprop-k">${icon('calendar', 15)} Trading day</span><div class="nprop-v"><input type="date" id="nwd" value="${esc(n.date || '')}" aria-label="Linked trading day">
+    <div class="nprop"><span class="nprop-k">${icon('calendar', 15)} Trading day</span><div class="nprop-v"><input type="date" id="nwd" required value="${esc(n.date || '')}" aria-label="Linked trading day">
       ${n.date ? `<button class="nprop-go" data-w="day">Open day ${icon('right', 12)}</button>` : ''}</div></div>
     ${W.saved ? `<div class="nprop nprop-t"><span class="nprop-k">${icon('clock', 15)} Edited</span><span class="nprop-v" title="Created ${esc(when(n.created))}">${esc(when(n.updated))}</span></div>` : ''}`;
 }
